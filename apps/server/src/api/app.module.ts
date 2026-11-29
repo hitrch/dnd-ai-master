@@ -5,22 +5,21 @@ import { EchoController } from "./echo.controller.js"
 import { ConfigModule, ConfigService } from "@nestjs/config"
 import { type Env, validate } from "./env.js"
 import { TypeOrmModule } from "@nestjs/typeorm"
+import { createDataSourceOptions } from "./database/data-source-options.js"
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate }),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (config: ConfigService<Env, true>) => ({
-        type: "postgres",
-        host: config.get("POSTGRES_HOST", { infer: true }),
-        port: config.get("POSTGRES_PORT", { infer: true }),
-        username: config.get("POSTGRES_USER", { infer: true }),
-        password: config.get("POSTGRES_PASSWORD", { infer: true }),
-        database: config.get("POSTGRES_DB", { infer: true }),
-        synchronize: false,
-        entities: [],
-      }),
+      useFactory: (config: ConfigService<Env, true>) =>
+        createDataSourceOptions({
+          POSTGRES_HOST: config.get("POSTGRES_HOST", { infer: true }),
+          POSTGRES_PORT: config.get("POSTGRES_PORT", { infer: true }),
+          POSTGRES_USER: config.get("POSTGRES_USER", { infer: true }),
+          POSTGRES_PASSWORD: config.get("POSTGRES_PASSWORD", { infer: true }),
+          POSTGRES_DB: config.get("POSTGRES_DB", { infer: true }),
+        }),
     }),
   ],
   controllers: [HealthController, EchoController],
