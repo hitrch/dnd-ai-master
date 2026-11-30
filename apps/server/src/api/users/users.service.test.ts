@@ -1,0 +1,123 @@
+import { test, type TestContext } from "node:test"
+import assert from "node:assert/strict"
+import { inspect } from "node:util"
+import {
+  ConflictException,
+  HttpException,
+  InternalServerErrorException,
+  Logger,
+} from "@nestjs/common"
+import { QueryFailedError, type Repository } from "typeorm"
+import { UsersService } from "./users.service.js"
+import type { User } from "./user.entity.js"
+
+const email = "vasya@mail.ru"
+const passwordHash = "$argon2id$v=19$m=65536,t=3,p=4$c2FsdA$aGFzaA"
+const insertQuery = 'INSERT INTO "users"("id", "email", "password_hash") VALUES (DEFAULT, $1, $2)'
+
+// Same shape TypeORM produces when pg rejects the INSERT: parameters and detail carry the values.
+function queryFailed(code: string | undefined): QueryFailedError {
+  const driverError = Object.assign(new Error(`database error ${code}`), {
+    ...(code === undefined ? {} : { code }),
+    table: "users",
+    detail: `Failing row contains (${email}, ${passwordHash}).`,
+  })
+  return new QueryFailedError(insertQuery, [email, passwordHash], driverError)
+}
+
+function fakeRepository(save: (data: unknown) => Promise<unknown>): {
+  repository: Repository<User>
+  calls: unknown[]
+} {
+  const calls: unknown[] = []
+  const repository = {
+    save: (data: unknown) => {
+      calls.push(data)
+      return save(data)
+    },
+  } as unknown as Repository<User>
+  return { repository, calls }
+}
+
+function failingRepository(error: unknown) {
+  return fakeRepository(async () => {
+    throw error
+  })
+}
+
+function mockLoggerError(t: TestContext) {
+  return t.mock.method(Logger.prototype, "error", () => {})
+}
+
+test("createUser: saves exactly the given data and returns the saved user", async (t) => {
+  const loggerError = mockLoggerError(t)
+  const saved = {
+    id: "8f0e6a8e-1c1b-4d38-9a51-0d6c7d3f2a11",
+    email,
+    passwordHash,
+    createdAt: new Date(),
+  }
+  const { repository, calls } = fakeRepository(async () => saved)
+  const service = new UsersService(repository)
+
+  assert.equal(await service.createUser({ email, passwordHash }), saved)
+  assert.deepEqual(calls, [{ email, passwordHash }])
+  assert.equal(loggerError.mock.callCount(), 0)
+})
+
+test("createUser: unique violation (23505) -> 409, nothing logged", async (t) => {
+  const loggerError = mockLoggerError(t)
+  const service = new UsersService(failingRepository(queryFailed("23505")).repository)
+
+  await assert.rejects(service.createUser({ email, passwordHash }), (error: unknown) => {
+    assert.ok(error instanceof ConflictException, "expected ConflictException")
+    assert.equal(error.getStatus(), 409)
+    assert.ok(!inspect(error, { depth: 10 }).includes(email), "email must not be in the error")
+    return true
+  })
+  assert.equal(loggerError.mock.callCount(), 0)
+})
+
+test("createUser: other database error -> 500, safe log line, no values leak", async (t) => {
+  const loggerError = mockLoggerError(t)
+  const service = new UsersService(failingRepository(queryFailed("23514")).repository)
+
+  await assert.rejects(service.createUser({ email, passwordHash }), (error: unknown) => {
+    assert.ok(
+      error instanceof InternalServerErrorException,
+      "expected InternalServerErrorException",
+    )
+    assert.equal(error.getStatus(), 500)
+    assert.equal(error.cause, undefined, "original error must not be attached")
+    const printed = inspect(error, { depth: 10 })
+    assert.ok(!printed.includes(passwordHash), "hash must not be in the thrown error")
+    assert.ok(!printed.includes(email), "email must not be in the thrown error")
+    return true
+  })
+
+  assert.equal(loggerError.mock.callCount(), 1)
+  const logged = inspect(loggerError.mock.calls[0]!.arguments, { depth: 10 })
+  assert.ok(logged.includes("23514"), "log must name the SQLSTATE code")
+  assert.ok(!logged.includes(passwordHash), "hash must not be logged")
+  assert.ok(!logged.includes(email), "email must not be logged")
+})
+
+test("createUser: driver error without code is not treated as a conflict", async (t) => {
+  mockLoggerError(t)
+  const service = new UsersService(failingRepository(queryFailed(undefined)).repository)
+
+  await assert.rejects(service.createUser({ email, passwordHash }), InternalServerErrorException)
+})
+
+test("createUser: non-database error is rethrown as is, nothing logged", async (t) => {
+  const loggerError = mockLoggerError(t)
+  const original = new Error("connection terminated unexpectedly")
+  const service = new UsersService(failingRepository(original).repository)
+
+  await assert.rejects(service.createUser({ email, passwordHash }), (error: unknown) => {
+    assert.equal(error, original)
+    assert.ok(!(error instanceof HttpException))
+    return true
+  })
+  assert.equal(loggerError.mock.callCount(), 0)
+})

@@ -1,0 +1,29 @@
+import { ConflictException, Injectable, InternalServerErrorException, Logger } from "@nestjs/common"
+import { QueryFailedError, type Repository } from "typeorm"
+import { InjectRepository } from "@nestjs/typeorm"
+import { User } from "./user.entity.js"
+
+type CreateUserData = Pick<User, "email" | "passwordHash">
+const PG_UNIQUE_VIOLATION = "23505"
+
+@Injectable()
+export class UsersService {
+  private readonly logger = new Logger(UsersService.name)
+
+  constructor(@InjectRepository(User) private readonly userRepository: Repository<User>) {}
+
+  async createUser(userInfo: CreateUserData): Promise<User> {
+    try {
+      return await this.userRepository.save(userInfo)
+    } catch (e) {
+      if (e instanceof QueryFailedError) {
+        if ("code" in e.driverError && e.driverError.code === PG_UNIQUE_VIOLATION) {
+          throw new ConflictException("email already registered")
+        }
+        this.logger.error(e.message + " code:" + e.driverError.code)
+        throw new InternalServerErrorException("failed to create user")
+      }
+      throw e
+    }
+  }
+}
