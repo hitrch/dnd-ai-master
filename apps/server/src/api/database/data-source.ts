@@ -2,7 +2,7 @@
 // Nest does not use this file: it builds its connection in AppModule from the same options.
 import "reflect-metadata"
 import { DataSource } from "typeorm"
-import { validate } from "../env.js"
+import { validate } from "../config/env.js"
 import { createDataSourceOptions } from "./data-source-options.js"
 
 export default new DataSource({

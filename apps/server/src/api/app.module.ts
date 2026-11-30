@@ -1,11 +1,10 @@
-import { HealthController } from "./health.controller.js"
-import { HealthService } from "./health.service.js"
 import { Module } from "@nestjs/common"
-import { EchoController } from "./echo.controller.js"
 import { ConfigModule, ConfigService } from "@nestjs/config"
-import { type Env, validate } from "./env.js"
+import { type Env, validate } from "./config/env.js"
 import { TypeOrmModule } from "@nestjs/typeorm"
 import { createDataSourceOptions } from "./database/data-source-options.js"
+import { UsersModule } from "./users/users.module.js"
+import { HealthModule } from "./health/health.module.js"
 
 @Module({
   imports: [
@@ -21,8 +20,8 @@ import { createDataSourceOptions } from "./database/data-source-options.js"
           POSTGRES_DB: config.get("POSTGRES_DB", { infer: true }),
         }),
     }),
+    UsersModule,
+    HealthModule,
   ],
-  controllers: [HealthController, EchoController],
-  providers: [HealthService],
 })
 export class AppModule {}

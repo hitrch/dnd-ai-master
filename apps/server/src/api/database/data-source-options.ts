@@ -1,5 +1,5 @@
 import type { DataSourceOptions } from "typeorm"
-import type { Env } from "../env.js"
+import type { Env } from "../config/env.js"
 import { User } from "../users/user.entity.js"
 import { SnakeNamingStrategy } from "./snake-naming.strategy.js"
 

@@ -3,7 +3,7 @@ import { NestFactory } from "@nestjs/core"
 import { AppModule } from "./api/app.module.js"
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger"
 import { ConfigService } from "@nestjs/config"
-import type { Env } from "./api/env.js"
+import type { Env } from "./api/config/env.js"
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule)

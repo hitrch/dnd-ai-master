@@ -1,7 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { z } from "zod"
-import { EchoBodySchema } from "@dnd/shared"
 import { zodToOpenApiSchema } from "./zod-to-open-api-schema.js"
 
 test("no JSON Schema $schema key (not part of OpenAPI 3.0)", () => {
@@ -61,8 +60,12 @@ test("constraints and enums are kept", () => {
   assert.deepEqual(schema.properties?.kind, { type: "string", enum: ["a", "b"] })
 })
 
-test("EchoBodySchema: full documented shape", () => {
-  assert.deepEqual(zodToOpenApiSchema(EchoBodySchema), {
+test("request body: full documented shape", () => {
+  const body = z.object({
+    name: z.string().min(1).max(50),
+    description: z.string().default("No description provided"),
+  })
+  assert.deepEqual(zodToOpenApiSchema(body), {
     type: "object",
     properties: {
       name: { type: "string", minLength: 1, maxLength: 50 },
