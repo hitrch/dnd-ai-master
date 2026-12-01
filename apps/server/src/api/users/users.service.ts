@@ -26,4 +26,12 @@ export class UsersService {
       throw e
     }
   }
+
+  async findUserByEmail(email: string): Promise<User | null> {
+    return await this.userRepository.findOneBy({ email })
+  }
+
+  async findUserById(id: string): Promise<User | null> {
+    return await this.userRepository.findOneBy({ id })
+  }
 }

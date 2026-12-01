@@ -9,6 +9,8 @@ const validRaw = {
   POSTGRES_USER: "dnd",
   POSTGRES_PASSWORD: "secret",
   POSTGRES_DB: "dnd",
+  JWT_SECRET_KEY: "jwt-secret",
+  JWT_EXPIRES_IN_SECONDS: "600",
 }
 
 function without(key: keyof typeof validRaw): Record<string, string> {
@@ -37,6 +39,8 @@ test("valid env: strings are parsed, ports become numbers", () => {
     POSTGRES_USER: "dnd",
     POSTGRES_PASSWORD: "secret",
     POSTGRES_DB: "dnd",
+    JWT_SECRET_KEY: "jwt-secret",
+    JWT_EXPIRES_IN_SECONDS: 600,
   })
 })
 
@@ -49,6 +53,17 @@ test("valid env: unrelated variables are dropped", () => {
 
 test("valid env: PORT defaults to 3000 when missing", () => {
   assert.equal(validate(without("PORT")).PORT, 3000)
+})
+
+test("valid env: JWT_EXPIRES_IN_SECONDS defaults to 15 minutes when missing", () => {
+  assert.equal(validate(without("JWT_EXPIRES_IN_SECONDS")).JWT_EXPIRES_IN_SECONDS, 900)
+})
+
+test("invalid env: JWT_EXPIRES_IN_SECONDS must be a positive integer", () => {
+  for (const value of ["0", "-5", "1.5", "15m", "60 * 15", ""]) {
+    const message = validationMessage({ ...validRaw, JWT_EXPIRES_IN_SECONDS: value })
+    assert.ok(message.includes("JWT_EXPIRES_IN_SECONDS"), `expected error for "${value}"`)
+  }
 })
 
 test("valid env: the input object is not mutated", () => {
@@ -74,6 +89,7 @@ test("invalid env: every required variable is reported by name when missing", ()
     "POSTGRES_USER",
     "POSTGRES_PASSWORD",
     "POSTGRES_DB",
+    "JWT_SECRET_KEY",
   ] as const
 
   for (const key of required) {
@@ -90,6 +106,7 @@ test("invalid env: empty strings are rejected", () => {
     "POSTGRES_PASSWORD",
     "POSTGRES_DB",
     "POSTGRES_PORT",
+    "JWT_SECRET_KEY",
   ] as const
 
   for (const key of keys) {

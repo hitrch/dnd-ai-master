@@ -7,6 +7,12 @@ export const EnvSchema = z.object({
   POSTGRES_USER: z.string().min(1),
   POSTGRES_PASSWORD: z.string().min(1),
   POSTGRES_DB: z.string().min(1),
+  JWT_SECRET_KEY: z.string().min(1),
+  JWT_EXPIRES_IN_SECONDS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(60 * 15),
 })
 export type Env = z.infer<typeof EnvSchema>
 

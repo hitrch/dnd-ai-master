@@ -10,6 +10,7 @@ async function bootstrap() {
   const swaggerConfig = new DocumentBuilder()
     .setTitle("D&D AI Master API")
     .setVersion("0.1.0")
+    .addBearerAuth()
     .build()
   const swaggerDoc = SwaggerModule.createDocument(app, swaggerConfig)
   SwaggerModule.setup("swagger", app, swaggerDoc)

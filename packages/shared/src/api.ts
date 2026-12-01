@@ -6,8 +6,19 @@ export const RegisterBodySchema = z.object({
 })
 export type RegisterBody = z.infer<typeof RegisterBodySchema>
 
-export const RegisterResponseSchema = z.object({
+export const AuthTokensResponseSchema = z.object({
+  accessToken: z.string(),
+})
+export type AuthTokensResponse = z.infer<typeof AuthTokensResponseSchema>
+
+export const LoginBodySchema = z.object({
+  email: z.email().max(255),
+  password: z.string().min(1).max(255),
+})
+export type LoginBody = z.infer<typeof LoginBodySchema>
+
+export const MeResponseSchema = z.object({
   id: z.uuid(),
   email: z.email(),
 })
-export type RegisterResponse = z.infer<typeof RegisterResponseSchema>
+export type MeResponse = z.infer<typeof MeResponseSchema>

@@ -1,10 +1,12 @@
 import { Controller, Get, ServiceUnavailableException } from "@nestjs/common"
 import { type DBHealthResponse, HealthService } from "./health.service.js"
+import { Public } from "../auth/public.decorator.js"
 
 type HealthResponse = {
   status: "ok" | "error"
 } & DBHealthResponse
 
+@Public()
 @Controller("health")
 export class HealthController {
   constructor(private readonly healthService: HealthService) {}
