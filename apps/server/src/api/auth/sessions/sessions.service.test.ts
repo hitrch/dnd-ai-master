@@ -12,13 +12,49 @@ const msPerDay = 24 * 60 * 60 * 1000
 
 type Saved = Record<string, unknown>
 
-function makeService(days = 30): { service: SessionsService; saved: Saved[]; keys: string[] } {
+// Records the chain of an update query: createQueryBuilder().update().set().where().returning().execute()
+interface UpdateQuery {
+  calls: string[]
+  set?: Saved
+  where?: Saved
+  returning?: unknown
+}
+
+interface FakeSessions {
+  service: SessionsService
+  saved: Saved[]
+  keys: string[]
+  queries: UpdateQuery[]
+}
+
+function makeService(days = 30, rows: Saved[] = []): FakeSessions {
   const saved: Saved[] = []
   const keys: string[] = []
+  const queries: UpdateQuery[] = []
   const repository = {
     save: async (data: Saved) => {
       saved.push(data)
       return { id: "session-id", createdAt: new Date(), ...data }
+    },
+    createQueryBuilder: () => {
+      const query: UpdateQuery = { calls: ["createQueryBuilder"] }
+      queries.push(query)
+      const builder = {
+        update: () => (query.calls.push("update"), builder),
+        set: (values: Saved) => (query.calls.push("set"), (query.set = values), builder),
+        where: (values: Saved) => (query.calls.push("where"), (query.where = values), builder),
+        returning: (values: unknown) => (
+          query.calls.push("returning"),
+          (query.returning = values),
+          builder
+        ),
+        // Postgres UPDATE ... RETURNING: raw holds the database rows with snake_case keys.
+        execute: async () => (
+          query.calls.push("execute"),
+          { raw: rows, affected: rows.length, generatedMaps: [] }
+        ),
+      }
+      return builder
     },
   } as unknown as Repository<Session>
   const config = {
@@ -27,7 +63,7 @@ function makeService(days = 30): { service: SessionsService; saved: Saved[]; key
       return days
     },
   } as unknown as ConfigService<Env, true>
-  return { service: new SessionsService(repository, config), saved, keys }
+  return { service: new SessionsService(repository, config), saved, keys, queries }
 }
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex")
@@ -43,26 +79,26 @@ test("createSession: saves exactly userId, tokenHash and expiresAt", async () =>
 
 test("createSession: the token is 32 random bytes in base64url", async () => {
   const { service } = makeService()
-  const { token } = await service.createSession(userId)
+  const { refreshToken } = await service.createSession(userId)
 
-  assert.match(token, /^[A-Za-z0-9_-]{43}$/)
-  assert.equal(Buffer.from(token, "base64url").length, 32)
+  assert.match(refreshToken, /^[A-Za-z0-9_-]{43}$/)
+  assert.equal(Buffer.from(refreshToken, "base64url").length, 32)
 })
 
 test("createSession: only the SHA-256 hex of the token is stored, never the token", async () => {
   const { service, saved } = makeService()
-  const { token } = await service.createSession(userId)
+  const { refreshToken } = await service.createSession(userId)
 
-  assert.equal(saved[0]!.tokenHash, sha256(token))
+  assert.equal(saved[0]!.tokenHash, sha256(refreshToken))
   assert.match(String(saved[0]!.tokenHash), /^[0-9a-f]{64}$/)
-  assert.ok(!Object.values(saved[0]!).includes(token), "raw token must not be saved")
+  assert.ok(!Object.values(saved[0]!).includes(refreshToken), "raw token must not be saved")
 })
 
 test("createSession: returns the token and expiresAt, not the hash", async () => {
   const { service, saved } = makeService()
   const result = await service.createSession(userId)
 
-  assert.deepEqual(Object.keys(result).sort(), ["expiresAt", "token"])
+  assert.deepEqual(Object.keys(result).sort(), ["expiresAt", "refreshToken"])
   assert.equal(result.expiresAt, saved[0]!.expiresAt)
 })
 
@@ -87,6 +123,82 @@ test("createSession: every call creates a new session with a new token (no reuse
   const second = await service.createSession(userId)
 
   assert.equal(saved.length, 2)
-  assert.notEqual(first.token, second.token)
+  assert.notEqual(first.refreshToken, second.refreshToken)
   assert.notEqual(saved[0]!.tokenHash, saved[1]!.tokenHash)
+})
+
+// --- rotateSession ---
+
+const oldRefreshToken = "old-refresh-token"
+
+test("rotateSession: one UPDATE ... RETURNING, no find-then-update and no save", async () => {
+  const { service, queries, saved } = makeService(30, [{ user_id: userId }])
+  await service.rotateSession(oldRefreshToken)
+
+  assert.equal(queries.length, 1)
+  assert.deepEqual(queries[0]!.calls, [
+    "createQueryBuilder",
+    "update",
+    "set",
+    "where",
+    "returning",
+    "execute",
+  ])
+  assert.equal(saved.length, 0)
+})
+
+test("rotateSession: matches by the hash of the old token and only unexpired sessions", async () => {
+  const { service, queries } = makeService(30, [{ user_id: userId }])
+  const before = Date.now()
+  await service.rotateSession(oldRefreshToken)
+  const after = Date.now()
+
+  const where = queries[0]!.where!
+  assert.deepEqual(Object.keys(where).sort(), ["expiresAt", "tokenHash"])
+  assert.equal(where.tokenHash, sha256(oldRefreshToken))
+  const expiry = where.expiresAt as { type: string; value: Date }
+  assert.equal(expiry.type, "moreThan")
+  assert.ok(expiry.value instanceof Date)
+  assert.ok(expiry.value.getTime() >= before && expiry.value.getTime() <= after)
+})
+
+test("rotateSession: writes the hash of the new token and a new sliding expiry", async () => {
+  const { service, queries } = makeService(7, [{ user_id: userId }])
+  const before = Date.now()
+  const result = await service.rotateSession(oldRefreshToken)
+  const after = Date.now()
+
+  assert.ok(result)
+  const set = queries[0]!.set!
+  assert.deepEqual(Object.keys(set).sort(), ["expiresAt", "tokenHash"])
+  assert.equal(set.tokenHash, sha256(result.refreshToken))
+  assert.equal(set.expiresAt, result.expiresAt)
+  assert.ok(result.expiresAt.getTime() >= before + 7 * msPerDay)
+  assert.ok(result.expiresAt.getTime() <= after + 7 * msPerDay)
+})
+
+test("rotateSession: returns userId from the RETURNING row and a fresh base64url token", async () => {
+  const { service, queries } = makeService(30, [{ user_id: userId }])
+  const result = await service.rotateSession(oldRefreshToken)
+
+  assert.deepEqual(queries[0]!.returning, ["userId"], "array form takes entity property names")
+  assert.ok(result)
+  assert.deepEqual(Object.keys(result).sort(), ["expiresAt", "refreshToken", "userId"])
+  assert.equal(result.userId, userId)
+  assert.match(result.refreshToken, /^[A-Za-z0-9_-]{43}$/)
+  assert.notEqual(result.refreshToken, oldRefreshToken)
+})
+
+test("rotateSession: no row updated (unknown, expired or already rotated) gives null", async () => {
+  const { service } = makeService(30, [])
+
+  assert.equal(await service.rotateSession(oldRefreshToken), null)
+})
+
+test("rotateSession: two rotations give two different new tokens", async () => {
+  const { service } = makeService(30, [{ user_id: userId }])
+  const first = await service.rotateSession(oldRefreshToken)
+  const second = await service.rotateSession(oldRefreshToken)
+
+  assert.notEqual(first?.refreshToken, second?.refreshToken)
 })

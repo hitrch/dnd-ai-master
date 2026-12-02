@@ -11,6 +11,7 @@ export type AuthTokens = {
   refreshToken: string
   refreshTokenExpiresAt: Date
 }
+const INVALID_REFRESH_TOKEN = "Invalid refresh token"
 
 @Injectable()
 export class AuthService {
@@ -38,19 +39,37 @@ export class AuthService {
     return this.issueAuthTokens(user)
   }
 
+  async refreshTokens(refreshToken: string | undefined): Promise<AuthTokens> {
+    if (!refreshToken) throw new UnauthorizedException(INVALID_REFRESH_TOKEN)
+
+    const session = await this.sessionsService.rotateSession(refreshToken)
+    if (!session) throw new UnauthorizedException(INVALID_REFRESH_TOKEN)
+
+    const accessToken = await this.signAccessToken(session.userId)
+    return {
+      accessToken,
+      refreshToken: session.refreshToken,
+      refreshTokenExpiresAt: session.expiresAt,
+    }
+  }
+
   private async issueAuthTokens(user: User): Promise<AuthTokens> {
-    const token = await this.jwtService.signAsync({ sub: user.id })
+    const token = await this.signAccessToken(user.id)
     const createSessionResult = await this.sessionsService.createSession(user.id)
     return {
       accessToken: token,
-      refreshToken: createSessionResult.token,
+      refreshToken: createSessionResult.refreshToken,
       refreshTokenExpiresAt: createSessionResult.expiresAt,
     }
   }
 
+  private async signAccessToken(userId: string): Promise<string> {
+    return await this.jwtService.signAsync({ sub: userId })
+  }
+
   async getCurrentUser(id: string): Promise<MeResponse> {
     const user = await this.usersService.findUserById(id)
-    if (!user) throw new UnauthorizedException("Invalid token")
+    if (!user) throw new UnauthorizedException(INVALID_REFRESH_TOKEN)
     return { id: user.id, email: user.email }
   }
 }

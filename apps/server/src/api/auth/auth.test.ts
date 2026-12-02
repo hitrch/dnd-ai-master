@@ -14,7 +14,7 @@ import { AuthController } from "./auth.controller.js"
 import type { UsersService } from "../users/users.service.js"
 import type { User } from "../users/user.entity.js"
 import type { SessionsService } from "./sessions/sessions.service.js"
-import type { Response } from "express"
+import type { Request, Response } from "express"
 
 const id = "8f0e6a8e-1c1b-4d38-9a51-0d6c7d3f2a11"
 const email = "vasya@mail.ru"
@@ -59,17 +59,25 @@ const refreshExpiresAt = new Date("2027-01-01T00:00:00Z")
 interface FakeSessions {
   sessionsService: SessionsService
   createdFor: string[]
+  rotated: string[]
 }
 
-function fakeSessionsService(): FakeSessions {
+type RotateResult = Awaited<ReturnType<SessionsService["rotateSession"]>>
+
+function fakeSessionsService(rotateResult: RotateResult = null): FakeSessions {
   const createdFor: string[] = []
+  const rotated: string[] = []
   const sessionsService = {
     createSession: async (userId: string) => {
       createdFor.push(userId)
-      return { token: `refresh-${createdFor.length}`, expiresAt: refreshExpiresAt }
+      return { refreshToken: `refresh-${createdFor.length}`, expiresAt: refreshExpiresAt }
+    },
+    rotateSession: async (oldRefreshToken: string) => {
+      rotated.push(oldRefreshToken)
+      return rotateResult
     },
   } as unknown as SessionsService
-  return { sessionsService, createdFor }
+  return { sessionsService, createdFor, rotated }
 }
 
 function makeAuth(usersService: UsersService, sessions = fakeSessionsService()): AuthService {
@@ -278,6 +286,46 @@ test("getCurrentUser: a user deleted after the token was issued gives 401", asyn
   await rejectsUnauthorized(makeAuth(usersService).getCurrentUser(id))
 })
 
+// --- AuthService.refreshTokens ---
+
+const rotated = { userId: id, refreshToken: "rotated-refresh", expiresAt: refreshExpiresAt }
+
+test("refreshTokens: rotates the session and signs a new access token for its user", async () => {
+  const { usersService } = fakeUsersService()
+  const sessions = fakeSessionsService(rotated)
+  const result = await makeAuth(usersService, sessions).refreshTokens("old-refresh")
+
+  assert.deepEqual(sessions.rotated, ["old-refresh"])
+  assert.deepEqual(sessions.createdFor, [], "refresh rotates, it does not create a session")
+  assert.equal(result.refreshToken, "rotated-refresh")
+  assert.equal(result.refreshTokenExpiresAt, refreshExpiresAt)
+  const payload = await decode(result.accessToken)
+  assert.equal(payload.sub, id)
+  assert.deepEqual(Object.keys(payload).sort(), ["exp", "iat", "sub"])
+})
+
+test("refreshTokens: missing or empty token gives 401 without touching sessions", async () => {
+  const { usersService } = fakeUsersService()
+  for (const token of [undefined, ""]) {
+    const sessions = fakeSessionsService(rotated)
+    const message = await rejectsUnauthorized(makeAuth(usersService, sessions).refreshTokens(token))
+
+    assert.equal(message, "Invalid refresh token")
+    assert.deepEqual(sessions.rotated, [])
+  }
+})
+
+test("refreshTokens: unknown, expired or used token (rotation gives null) gives the same 401", async () => {
+  const { usersService } = fakeUsersService()
+  const sessions = fakeSessionsService(null)
+  const message = await rejectsUnauthorized(
+    makeAuth(usersService, sessions).refreshTokens("used-refresh"),
+  )
+
+  assert.equal(message, "Invalid refresh token")
+  assert.deepEqual(sessions.rotated, ["used-refresh"])
+})
+
 // --- AuthController ---
 
 function fakeAuthService(calls: unknown[][]): AuthService {
@@ -302,7 +350,20 @@ function fakeAuthService(calls: unknown[][]): AuthService {
       calls.push(["getCurrentUser", ...args])
       return { id, email }
     },
+    refreshTokens: async (...args: unknown[]) => {
+      calls.push(["refreshTokens", ...args])
+      if (args[0] === undefined) throw new UnauthorizedException("Invalid refresh token")
+      return {
+        accessToken: "f",
+        refreshToken: "refresh-f",
+        refreshTokenExpiresAt: refreshExpiresAt,
+      }
+    },
   } as unknown as AuthService
+}
+
+function requestWithCookies(cookies: Record<string, unknown>): Request {
+  return { cookies } as unknown as Request
 }
 
 interface FakeResponse {
@@ -371,4 +432,32 @@ test("AuthController: cookie options are not shared mutable state between respon
   await controller.register(second.res, { email, password })
 
   assert.notEqual(first.cookies[0]![2], second.cookies[0]![2])
+})
+
+test("AuthController.refresh: passes the cookie value, sets the new cookie, body is only access", async () => {
+  const calls: unknown[][] = []
+  const controller = new AuthController(fakeAuthService(calls))
+  const { res, cookies } = fakeResponse()
+  const body = await controller.refresh(requestWithCookies({ refresh_token: "from-cookie" }), res)
+
+  assert.deepEqual(calls, [["refreshTokens", "from-cookie"]])
+  assert.deepEqual(body, { accessToken: "f" })
+  assert.equal(cookies.length, 1)
+  const [name, value, options] = cookies[0]!
+  assert.equal(name, "refresh_token")
+  assert.equal(value, "refresh-f")
+  assert.deepEqual(options, expectedCookieOptions)
+})
+
+test("AuthController.refresh: a missing or non-string cookie reaches the service as undefined", async () => {
+  // cookie-parser turns `j:{...}` cookies into objects, so the value is not always a string.
+  for (const cookies of [{}, { other: "x" }, { refresh_token: { a: 1 } }, { refresh_token: 42 }]) {
+    const calls: unknown[][] = []
+    const controller = new AuthController(fakeAuthService(calls))
+    const { res, cookies: set } = fakeResponse()
+
+    await rejectsUnauthorized(controller.refresh(requestWithCookies(cookies), res))
+    assert.deepEqual(calls, [["refreshTokens", undefined]])
+    assert.equal(set.length, 0, "no cookie is set on 401")
+  }
 })
