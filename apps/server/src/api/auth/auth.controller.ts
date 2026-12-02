@@ -22,8 +22,8 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger"
-import { Public } from "./public.decorator.js"
-import { CurrentUser } from "./current-user.decorator.js"
+import { Public } from "./guard/public.decorator.js"
+import { CurrentUser } from "./guard/current-user.decorator.js"
 
 @ApiTags("auth")
 @Controller("auth")

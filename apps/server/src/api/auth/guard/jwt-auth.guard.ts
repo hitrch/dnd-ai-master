@@ -9,7 +9,7 @@ import { JwtService } from "@nestjs/jwt"
 import type { Request } from "express"
 import { Reflector } from "@nestjs/core"
 import { IS_PUBLIC_KEY } from "./public.decorator.js"
-import { JwtPayloadSchema, type RequestWithUserId } from "./auth.types.js"
+import { JwtPayloadSchema, type RequestWithUserId } from "./guard.types.js"
 import { z } from "zod"
 
 @Injectable()

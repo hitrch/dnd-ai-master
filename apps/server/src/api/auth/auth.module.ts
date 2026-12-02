@@ -5,7 +5,7 @@ import { AuthController } from "./auth.controller.js"
 import { JwtModule } from "@nestjs/jwt"
 import { ConfigService } from "@nestjs/config"
 import type { Env } from "../config/env.js"
-import { JwtAuthGuard } from "./jwt-auth.guard.js"
+import { JwtAuthGuard } from "./guard/jwt-auth.guard.js"
 import { APP_GUARD } from "@nestjs/core"
 
 @Module({
