@@ -11,6 +11,7 @@ const validRaw = {
   POSTGRES_DB: "dnd",
   JWT_SECRET_KEY: "jwt-secret",
   JWT_EXPIRES_IN_SECONDS: "600",
+  REFRESH_TOKEN_EXPIRES_IN_DAYS: "7",
 }
 
 function without(key: keyof typeof validRaw): Record<string, string> {
@@ -41,6 +42,7 @@ test("valid env: strings are parsed, ports become numbers", () => {
     POSTGRES_DB: "dnd",
     JWT_SECRET_KEY: "jwt-secret",
     JWT_EXPIRES_IN_SECONDS: 600,
+    REFRESH_TOKEN_EXPIRES_IN_DAYS: 7,
   })
 })
 
@@ -63,6 +65,24 @@ test("invalid env: JWT_EXPIRES_IN_SECONDS must be a positive integer", () => {
   for (const value of ["0", "-5", "1.5", "15m", "60 * 15", ""]) {
     const message = validationMessage({ ...validRaw, JWT_EXPIRES_IN_SECONDS: value })
     assert.ok(message.includes("JWT_EXPIRES_IN_SECONDS"), `expected error for "${value}"`)
+  }
+})
+
+test("valid env: REFRESH_TOKEN_EXPIRES_IN_DAYS defaults to 30 when missing", () => {
+  assert.equal(validate(without("REFRESH_TOKEN_EXPIRES_IN_DAYS")).REFRESH_TOKEN_EXPIRES_IN_DAYS, 30)
+})
+
+test("valid env: REFRESH_TOKEN_EXPIRES_IN_DAYS accepts 1", () => {
+  assert.equal(
+    validate({ ...validRaw, REFRESH_TOKEN_EXPIRES_IN_DAYS: "1" }).REFRESH_TOKEN_EXPIRES_IN_DAYS,
+    1,
+  )
+})
+
+test("invalid env: REFRESH_TOKEN_EXPIRES_IN_DAYS must be a positive integer, empty is not the default", () => {
+  for (const value of ["0", "-1", "1.5", "30d", "abc", ""]) {
+    const message = validationMessage({ ...validRaw, REFRESH_TOKEN_EXPIRES_IN_DAYS: value })
+    assert.ok(message.includes("REFRESH_TOKEN_EXPIRES_IN_DAYS"), `expected error for "${value}"`)
   }
 })
 

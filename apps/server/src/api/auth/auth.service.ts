@@ -1,25 +1,33 @@
 import { Injectable, UnauthorizedException } from "@nestjs/common"
-import type { AuthTokensResponse, LoginBody, MeResponse, RegisterBody } from "@dnd/shared"
+import type { LoginBody, MeResponse, RegisterBody } from "@dnd/shared"
 import { UsersService } from "../users/users.service.js"
 import argon2 from "argon2"
 import { JwtService } from "@nestjs/jwt"
 import type { User } from "../users/user.entity.js"
+import { SessionsService } from "./sessions/sessions.service.js"
+
+export type AuthTokens = {
+  accessToken: string
+  refreshToken: string
+  refreshTokenExpiresAt: Date
+}
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly usersService: UsersService,
     private readonly jwtService: JwtService,
+    private readonly sessionsService: SessionsService,
   ) {}
 
-  async register(body: RegisterBody): Promise<AuthTokensResponse> {
+  async register(body: RegisterBody): Promise<AuthTokens> {
     const email = body.email
     const passwordHash = await argon2.hash(body.password)
     const user = await this.usersService.createUser({ email, passwordHash })
-    return this.prepareTokensResponse(user)
+    return this.issueAuthTokens(user)
   }
 
-  async login(body: LoginBody): Promise<AuthTokensResponse> {
+  async login(body: LoginBody): Promise<AuthTokens> {
     const user = await this.usersService.findUserByEmail(body.email)
     const errorMessage = "Invalid email or password"
     if (!user) throw new UnauthorizedException(errorMessage)
@@ -27,12 +35,17 @@ export class AuthService {
     const hasLogged = await argon2.verify(user.passwordHash, body.password)
     if (!hasLogged) throw new UnauthorizedException(errorMessage)
 
-    return this.prepareTokensResponse(user)
+    return this.issueAuthTokens(user)
   }
 
-  private async prepareTokensResponse(user: User): Promise<AuthTokensResponse> {
+  private async issueAuthTokens(user: User): Promise<AuthTokens> {
     const token = await this.jwtService.signAsync({ sub: user.id })
-    return { accessToken: token }
+    const createSessionResult = await this.sessionsService.createSession(user.id)
+    return {
+      accessToken: token,
+      refreshToken: createSessionResult.token,
+      refreshTokenExpiresAt: createSessionResult.expiresAt,
+    }
   }
 
   async getCurrentUser(id: string): Promise<MeResponse> {

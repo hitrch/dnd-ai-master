@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post } from "@nestjs/common"
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Res } from "@nestjs/common"
 import { AuthService } from "./auth.service.js"
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js"
 import {
@@ -24,6 +24,22 @@ import {
 } from "@nestjs/swagger"
 import { Public } from "./guard/public.decorator.js"
 import { CurrentUser } from "./guard/current-user.decorator.js"
+import type { CookieOptions, Response } from "express"
+
+const REFRESH_COOKIE_NAME = "refresh_token"
+const REFRESH_COOKIE_OPTIONS: CookieOptions = {
+  httpOnly: true,
+  secure: true,
+  sameSite: "strict",
+  path: "/auth",
+}
+const REFRESH_COOKIE_HEADERS = {
+  "Set-Cookie": {
+    schema: { type: "string" },
+    description:
+      "Sets the refresh_token cookie: HttpOnly, Secure, SameSite=Strict, Path=/auth; lifetime is REFRESH_TOKEN_EXPIRES_IN_DAYS",
+  },
+}
 
 @ApiTags("auth")
 @Controller("auth")
@@ -35,14 +51,19 @@ export class AuthController {
   @ApiBody({ schema: zodToOpenApiSchema(RegisterBodySchema) })
   @ApiCreatedResponse({
     schema: zodToOpenApiSchema(AuthTokensResponseSchema),
+    headers: REFRESH_COOKIE_HEADERS,
     description: "User registered",
   })
   @ApiConflictResponse({ description: "User already exists" })
   @ApiBadRequestResponse({ description: "Request body failed validation" })
   async register(
+    @Res({ passthrough: true }) res: Response,
     @Body(new ZodValidationPipe(RegisterBodySchema)) body: RegisterBody,
   ): Promise<AuthTokensResponse> {
-    return this.authService.register(body)
+    const { accessToken, refreshToken, refreshTokenExpiresAt } =
+      await this.authService.register(body)
+    this.setRefreshTokenCookie(res, refreshToken, refreshTokenExpiresAt)
+    return { accessToken }
   }
 
   @Public()
@@ -51,13 +72,17 @@ export class AuthController {
   @ApiBody({ schema: zodToOpenApiSchema(LoginBodySchema) })
   @ApiOkResponse({
     schema: zodToOpenApiSchema(AuthTokensResponseSchema),
+    headers: REFRESH_COOKIE_HEADERS,
     description: "User logged in",
   })
   @ApiUnauthorizedResponse({ description: "Invalid email or password" })
   async login(
+    @Res({ passthrough: true }) res: Response,
     @Body(new ZodValidationPipe(LoginBodySchema)) body: LoginBody,
   ): Promise<AuthTokensResponse> {
-    return this.authService.login(body)
+    const { accessToken, refreshToken, refreshTokenExpiresAt } = await this.authService.login(body)
+    this.setRefreshTokenCookie(res, refreshToken, refreshTokenExpiresAt)
+    return { accessToken }
   }
 
   @Get("me")
@@ -69,5 +94,9 @@ export class AuthController {
   @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
   async getCurrentUser(@CurrentUser() id: string): Promise<MeResponse> {
     return this.authService.getCurrentUser(id)
+  }
+
+  private setRefreshTokenCookie(res: Response, refreshToken: string, expiresAt: Date) {
+    res.cookie(REFRESH_COOKIE_NAME, refreshToken, { ...REFRESH_COOKIE_OPTIONS, expires: expiresAt })
   }
 }

@@ -13,6 +13,7 @@ export const EnvSchema = z.object({
     .int()
     .positive()
     .default(60 * 15),
+  REFRESH_TOKEN_EXPIRES_IN_DAYS: z.coerce.number().int().min(1).default(30),
 })
 export type Env = z.infer<typeof EnvSchema>
 

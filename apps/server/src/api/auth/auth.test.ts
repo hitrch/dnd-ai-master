@@ -13,6 +13,8 @@ import { AuthService } from "./auth.service.js"
 import { AuthController } from "./auth.controller.js"
 import type { UsersService } from "../users/users.service.js"
 import type { User } from "../users/user.entity.js"
+import type { SessionsService } from "./sessions/sessions.service.js"
+import type { Response } from "express"
 
 const id = "8f0e6a8e-1c1b-4d38-9a51-0d6c7d3f2a11"
 const email = "vasya@mail.ru"
@@ -50,6 +52,28 @@ function fakeUsersService(
 
 function jwtService(): JwtService {
   return new JwtService({ secret, signOptions: { expiresIn: ttlSeconds } })
+}
+
+const refreshExpiresAt = new Date("2027-01-01T00:00:00Z")
+
+interface FakeSessions {
+  sessionsService: SessionsService
+  createdFor: string[]
+}
+
+function fakeSessionsService(): FakeSessions {
+  const createdFor: string[] = []
+  const sessionsService = {
+    createSession: async (userId: string) => {
+      createdFor.push(userId)
+      return { token: `refresh-${createdFor.length}`, expiresAt: refreshExpiresAt }
+    },
+  } as unknown as SessionsService
+  return { sessionsService, createdFor }
+}
+
+function makeAuth(usersService: UsersService, sessions = fakeSessionsService()): AuthService {
+  return new AuthService(usersService, jwtService(), sessions.sessionsService)
 }
 
 async function storedUser(): Promise<User> {
@@ -133,7 +157,7 @@ test("MeResponseSchema: id must be a uuid, extra keys are stripped", () => {
 
 test("register: stores an argon2id hash of the password, never the password", async () => {
   const { usersService, created } = fakeUsersService()
-  await new AuthService(usersService, jwtService()).register({ email, password })
+  await makeAuth(usersService).register({ email, password })
 
   assert.equal(created.length, 1)
   const data = created[0]!
@@ -147,52 +171,64 @@ test("register: stores an argon2id hash of the password, never the password", as
 
 test("register: same password twice gives different hashes (salted)", async () => {
   const { usersService, created } = fakeUsersService()
-  const service = new AuthService(usersService, jwtService())
+  const service = makeAuth(usersService)
   await service.register({ email, password })
   await service.register({ email: "petya@mail.ru", password })
 
   assert.notEqual(created[0]!.passwordHash, created[1]!.passwordHash)
 })
 
-test("register: returns only an access token for the new user", async () => {
+test("register: returns an access token and a refresh session for the new user", async () => {
   const { usersService } = fakeUsersService()
-  const result = await new AuthService(usersService, jwtService()).register({ email, password })
+  const sessions = fakeSessionsService()
+  const result = await makeAuth(usersService, sessions).register({ email, password })
 
-  assert.deepEqual(Object.keys(result), ["accessToken"])
-  assert.equal(AuthTokensResponseSchema.safeParse(result).success, true)
+  assert.deepEqual(Object.keys(result).sort(), [
+    "accessToken",
+    "refreshToken",
+    "refreshTokenExpiresAt",
+  ])
   assert.equal((await decode(result.accessToken)).sub, id)
+  assert.deepEqual(sessions.createdFor, [id])
+  assert.equal(result.refreshToken, "refresh-1")
+  assert.equal(result.refreshTokenExpiresAt, refreshExpiresAt)
 })
 
-test("register: conflict from UsersService propagates", async () => {
+test("register: conflict from UsersService propagates, no session is created", async () => {
   const conflict = new ConflictException("email already registered")
+  const sessions = fakeSessionsService()
   const { usersService } = fakeUsersService({
     createUser: async () => {
       throw conflict
     },
   })
 
-  await assert.rejects(
-    new AuthService(usersService, jwtService()).register({ email, password }),
-    (error) => {
-      assert.equal(error, conflict)
-      return true
-    },
-  )
+  await assert.rejects(makeAuth(usersService, sessions).register({ email, password }), (error) => {
+    assert.equal(error, conflict)
+    return true
+  })
+  assert.deepEqual(sessions.createdFor, [])
 })
 
 // --- AuthService.login ---
 
-test("login: correct password returns an access token for that user", async () => {
+test("login: correct password returns an access token and a new session for that user", async () => {
   const { usersService } = fakeUsersService({ stored: [await storedUser()] })
-  const result = await new AuthService(usersService, jwtService()).login({ email, password })
+  const sessions = fakeSessionsService()
+  const service = makeAuth(usersService, sessions)
+  const first = await service.login({ email, password })
+  const second = await service.login({ email, password })
 
-  assert.deepEqual(Object.keys(result), ["accessToken"])
-  assert.equal((await decode(result.accessToken)).sub, id)
+  assert.equal((await decode(first.accessToken)).sub, id)
+  assert.deepEqual(sessions.createdFor, [id, id], "each login is a new session")
+  assert.equal(first.refreshToken, "refresh-1")
+  assert.equal(second.refreshToken, "refresh-2")
+  assert.equal(first.refreshTokenExpiresAt, refreshExpiresAt)
 })
 
 test("login: token payload holds only sub, iat, exp; lifetime comes from the module", async () => {
   const { usersService } = fakeUsersService({ stored: [await storedUser()] })
-  const { accessToken } = await new AuthService(usersService, jwtService()).login({
+  const { accessToken } = await makeAuth(usersService).login({
     email,
     password,
   })
@@ -205,7 +241,7 @@ test("login: token payload holds only sub, iat, exp; lifetime comes from the mod
 
 test("login: token is signed with the configured secret", async () => {
   const { usersService } = fakeUsersService({ stored: [await storedUser()] })
-  const { accessToken } = await new AuthService(usersService, jwtService()).login({
+  const { accessToken } = await makeAuth(usersService).login({
     email,
     password,
   })
@@ -213,9 +249,10 @@ test("login: token is signed with the configured secret", async () => {
   await assert.rejects(new JwtService({ secret: "another-secret" }).verifyAsync(accessToken))
 })
 
-test("login: wrong password and unknown email give the same 401", async () => {
+test("login: wrong password and unknown email give the same 401 and create no session", async () => {
   const { usersService } = fakeUsersService({ stored: [await storedUser()] })
-  const service = new AuthService(usersService, jwtService())
+  const sessions = fakeSessionsService()
+  const service = makeAuth(usersService, sessions)
 
   const wrongPassword = await rejectsUnauthorized(service.login({ email, password: "не тот" }))
   const unknownEmail = await rejectsUnauthorized(
@@ -223,13 +260,14 @@ test("login: wrong password and unknown email give the same 401", async () => {
   )
 
   assert.equal(wrongPassword, unknownEmail)
+  assert.deepEqual(sessions.createdFor, [])
 })
 
 // --- AuthService.getCurrentUser ---
 
 test("getCurrentUser: returns exactly id and email (no hash, no createdAt)", async () => {
   const { usersService } = fakeUsersService({ stored: [await storedUser()] })
-  const result = await new AuthService(usersService, jwtService()).getCurrentUser(id)
+  const result = await makeAuth(usersService).getCurrentUser(id)
 
   assert.deepEqual(result, { id, email })
 })
@@ -237,7 +275,7 @@ test("getCurrentUser: returns exactly id and email (no hash, no createdAt)", asy
 test("getCurrentUser: a user deleted after the token was issued gives 401", async () => {
   const { usersService } = fakeUsersService({ stored: [] })
 
-  await rejectsUnauthorized(new AuthService(usersService, jwtService()).getCurrentUser(id))
+  await rejectsUnauthorized(makeAuth(usersService).getCurrentUser(id))
 })
 
 // --- AuthController ---
@@ -246,11 +284,19 @@ function fakeAuthService(calls: unknown[][]): AuthService {
   return {
     register: async (...args: unknown[]) => {
       calls.push(["register", ...args])
-      return { accessToken: "r" }
+      return {
+        accessToken: "r",
+        refreshToken: "refresh-r",
+        refreshTokenExpiresAt: refreshExpiresAt,
+      }
     },
     login: async (...args: unknown[]) => {
       calls.push(["login", ...args])
-      return { accessToken: "l" }
+      return {
+        accessToken: "l",
+        refreshToken: "refresh-l",
+        refreshTokenExpiresAt: refreshExpiresAt,
+      }
     },
     getCurrentUser: async (...args: unknown[]) => {
       calls.push(["getCurrentUser", ...args])
@@ -259,16 +305,70 @@ function fakeAuthService(calls: unknown[][]): AuthService {
   } as unknown as AuthService
 }
 
-test("AuthController: each route delegates to AuthService and returns its result", async () => {
+interface FakeResponse {
+  res: Response
+  cookies: [name: string, value: unknown, options: Record<string, unknown>][]
+}
+
+function fakeResponse(): FakeResponse {
+  const cookies: FakeResponse["cookies"] = []
+  const res = {
+    cookie: (name: string, value: unknown, options: Record<string, unknown>) => {
+      cookies.push([name, value, options])
+      return res
+    },
+  } as unknown as Response
+  return { res, cookies }
+}
+
+const expectedCookieOptions = {
+  httpOnly: true,
+  secure: true,
+  sameSite: "strict",
+  path: "/auth",
+  expires: refreshExpiresAt,
+}
+
+test("AuthController: each route delegates to AuthService", async () => {
   const calls: unknown[][] = []
   const controller = new AuthController(fakeAuthService(calls))
 
-  assert.deepEqual(await controller.register({ email, password }), { accessToken: "r" })
-  assert.deepEqual(await controller.login({ email, password }), { accessToken: "l" })
+  await controller.register(fakeResponse().res, { email, password })
+  await controller.login(fakeResponse().res, { email, password })
   assert.deepEqual(await controller.getCurrentUser(id), { id, email })
   assert.deepEqual(calls, [
     ["register", { email, password }],
     ["login", { email, password }],
     ["getCurrentUser", id],
   ])
+})
+
+for (const route of ["register", "login"] as const) {
+  test(`AuthController.${route}: body is only the access token, refresh goes to the cookie`, async () => {
+    const controller = new AuthController(fakeAuthService([]))
+    const { res, cookies } = fakeResponse()
+    const body = await controller[route](res, { email, password })
+    const letter = route === "register" ? "r" : "l"
+
+    assert.deepEqual(body, { accessToken: letter })
+    assert.ok(!JSON.stringify(body).includes("refresh"), "refresh token must not be in the body")
+    assert.equal(AuthTokensResponseSchema.safeParse(body).success, true)
+
+    assert.equal(cookies.length, 1)
+    const [name, value, options] = cookies[0]!
+    assert.equal(name, "refresh_token")
+    assert.equal(value, `refresh-${letter}`)
+    assert.deepEqual(options, expectedCookieOptions)
+    assert.equal("maxAge" in options, false, "lifetime is given by expires, not maxAge")
+  })
+}
+
+test("AuthController: cookie options are not shared mutable state between responses", async () => {
+  const controller = new AuthController(fakeAuthService([]))
+  const first = fakeResponse()
+  const second = fakeResponse()
+  await controller.login(first.res, { email, password })
+  await controller.register(second.res, { email, password })
+
+  assert.notEqual(first.cookies[0]![2], second.cookies[0]![2])
 })

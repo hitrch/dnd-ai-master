@@ -7,6 +7,9 @@ import { ConfigService } from "@nestjs/config"
 import type { Env } from "../config/env.js"
 import { JwtAuthGuard } from "./guard/jwt-auth.guard.js"
 import { APP_GUARD } from "@nestjs/core"
+import { SessionsService } from "./sessions/sessions.service.js"
+import { TypeOrmModule } from "@nestjs/typeorm"
+import { Session } from "./sessions/session.entity.js"
 
 @Module({
   imports: [
@@ -20,8 +23,9 @@ import { APP_GUARD } from "@nestjs/core"
         secret: config.get("JWT_SECRET_KEY", { infer: true }),
       }),
     }),
+    TypeOrmModule.forFeature([Session]),
   ],
   controllers: [AuthController],
-  providers: [AuthService, { provide: APP_GUARD, useClass: JwtAuthGuard }],
+  providers: [AuthService, { provide: APP_GUARD, useClass: JwtAuthGuard }, SessionsService],
 })
 export class AuthModule {}
