@@ -6,10 +6,20 @@ import { createDataSourceOptions } from "./database/data-source-options.js"
 import { UsersModule } from "./users/users.module.js"
 import { HealthModule } from "./health/health.module.js"
 import { AuthModule } from "./auth/auth.module.js"
+import { minutes, ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler"
+import { APP_GUARD } from "@nestjs/core"
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate }),
+    ThrottlerModule.forRoot({
+      throttlers: [
+        {
+          ttl: minutes(1),
+          limit: 100,
+        },
+      ],
+    }),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<Env, true>) =>
@@ -25,5 +35,6 @@ import { AuthModule } from "./auth/auth.module.js"
     HealthModule,
     AuthModule,
   ],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

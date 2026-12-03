@@ -1,3 +1,4 @@
+import "reflect-metadata"
 import { test, type TestContext } from "node:test"
 import assert from "node:assert/strict"
 import { Logger, ServiceUnavailableException } from "@nestjs/common"
@@ -88,4 +89,9 @@ test("HealthController: database down -> 503 with the same body shape", async (t
     assert.deepEqual(error.getResponse(), { status: "error", database: "down" })
     return true
   })
+})
+
+test("HealthController: skips the global rate limit (monitoring must never get 429)", () => {
+  // @nestjs/throttler does not export its metadata keys; "THROTTLER:SKIP" + throttler name.
+  assert.equal(Reflect.getMetadata("THROTTLER:SKIPdefault", HealthController), true)
 })

@@ -32,6 +32,7 @@ import {
   ApiNoContentResponse,
   ApiOkResponse,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger"
 import { Public } from "./guard/public.decorator.js"
@@ -43,6 +44,10 @@ import {
   REFRESH_COOKIE_NAME,
   REFRESH_COOKIE_OPTIONS,
 } from "./refresh-cookie.js"
+import { minutes, Throttle } from "@nestjs/throttler"
+
+const LOGIN_THROTTLE = { limit: 5, ttl: minutes(1) }
+const REGISTER_THROTTLE = { limit: 3, ttl: minutes(1) }
 
 @ApiTags("auth")
 @Controller("auth")
@@ -52,6 +57,8 @@ export class AuthController {
   @Public()
   @Post("register")
   @ApiBody({ schema: zodToOpenApiSchema(RegisterBodySchema) })
+  @Throttle({ default: REGISTER_THROTTLE })
+  @ApiTooManyRequestsResponse({ description: "Too many requests, please try again later." })
   @ApiCreatedResponse({
     schema: zodToOpenApiSchema(AuthTokensResponseSchema),
     headers: REFRESH_COOKIE_HEADERS,
@@ -71,6 +78,8 @@ export class AuthController {
 
   @Public()
   @Post("login")
+  @Throttle({ default: LOGIN_THROTTLE })
+  @ApiTooManyRequestsResponse({ description: "Too many requests, please try again later." })
   @HttpCode(HttpStatus.OK)
   @ApiBody({ schema: zodToOpenApiSchema(LoginBodySchema) })
   @ApiOkResponse({

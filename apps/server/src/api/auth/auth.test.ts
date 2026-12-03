@@ -613,6 +613,31 @@ test("AuthController.refresh: success sets the new cookie and clears nothing", a
   assert.equal(cleared.length, 0)
 })
 
+// --- AuthController: rate limits ---
+
+// @nestjs/throttler does not export its metadata keys: "THROTTLER:LIMIT"/"THROTTLER:TTL" + name.
+const throttleOf = (handler: object) => ({
+  limit: Reflect.getMetadata("THROTTLER:LIMITdefault", handler),
+  ttl: Reflect.getMetadata("THROTTLER:TTLdefault", handler),
+})
+
+test("AuthController: login and register have strict per-minute limits", () => {
+  assert.deepEqual(throttleOf(AuthController.prototype.login), { limit: 5, ttl: 60_000 })
+  assert.deepEqual(throttleOf(AuthController.prototype.register), { limit: 3, ttl: 60_000 })
+})
+
+test("AuthController: other routes use the global default and are not skipped", () => {
+  for (const handler of [
+    AuthController.prototype.refresh,
+    AuthController.prototype.logout,
+    AuthController.prototype.getCurrentUser,
+  ]) {
+    assert.deepEqual(throttleOf(handler), { limit: undefined, ttl: undefined })
+    assert.equal(Reflect.getMetadata("THROTTLER:SKIPdefault", handler), undefined)
+  }
+  assert.equal(Reflect.getMetadata("THROTTLER:SKIPdefault", AuthController), undefined)
+})
+
 test("AuthController.logout: public route answering 204", () => {
   const handler = AuthController.prototype.logout
 

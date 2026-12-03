@@ -1,16 +1,13 @@
 import {
-  BadRequestException,
   type CanActivate,
   type ExecutionContext,
   Injectable,
   UnauthorizedException,
 } from "@nestjs/common"
 import { JwtService } from "@nestjs/jwt"
-import type { Request } from "express"
 import { Reflector } from "@nestjs/core"
 import { IS_PUBLIC_KEY } from "./public.decorator.js"
 import { JwtPayloadSchema, type RequestWithUserId } from "./guard.types.js"
-import { z } from "zod"
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
