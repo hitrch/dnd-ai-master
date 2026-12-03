@@ -25,13 +25,20 @@ interface FakeSessions {
   saved: Saved[]
   keys: string[]
   queries: UpdateQuery[]
+  deleted: Saved[]
 }
 
 function makeService(days = 30, rows: Saved[] = []): FakeSessions {
   const saved: Saved[] = []
   const keys: string[] = []
   const queries: UpdateQuery[] = []
+  const deleted: Saved[] = []
   const repository = {
+    // Repository.delete resolves with affected = 0 when nothing matched; it does not throw.
+    delete: async (criteria: Saved) => {
+      deleted.push(criteria)
+      return { raw: [], affected: 0 }
+    },
     save: async (data: Saved) => {
       saved.push(data)
       return { id: "session-id", createdAt: new Date(), ...data }
@@ -63,7 +70,7 @@ function makeService(days = 30, rows: Saved[] = []): FakeSessions {
       return days
     },
   } as unknown as ConfigService<Env, true>
-  return { service: new SessionsService(repository, config), saved, keys, queries }
+  return { service: new SessionsService(repository, config), saved, keys, queries, deleted }
 }
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex")
@@ -201,4 +208,29 @@ test("rotateSession: two rotations give two different new tokens", async () => {
   const second = await service.rotateSession(oldRefreshToken)
 
   assert.notEqual(first?.refreshToken, second?.refreshToken)
+})
+
+// --- deleteSession ---
+
+test("deleteSession: one DELETE by the hash of the token, nothing else", async () => {
+  const { service, deleted, queries, saved } = makeService()
+  await service.deleteSession(oldRefreshToken)
+
+  assert.deepEqual(deleted, [{ tokenHash: sha256(oldRefreshToken) }])
+  assert.equal(queries.length, 0, "no find-then-delete")
+  assert.equal(saved.length, 0)
+})
+
+test("deleteSession: the raw token never reaches the repository", async () => {
+  const { service, deleted } = makeService()
+  await service.deleteSession(oldRefreshToken)
+
+  assert.ok(!JSON.stringify(deleted).includes(oldRefreshToken))
+})
+
+test("deleteSession: nothing matched (unknown or already deleted) resolves without error", async () => {
+  const { service } = makeService()
+
+  assert.equal(await service.deleteSession(oldRefreshToken), undefined)
+  assert.equal(await service.deleteSession(oldRefreshToken), undefined)
 })

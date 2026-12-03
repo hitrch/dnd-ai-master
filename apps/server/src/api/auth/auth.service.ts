@@ -53,6 +53,11 @@ export class AuthService {
     }
   }
 
+  async logout(refreshToken: string | undefined) {
+    if (!refreshToken) return
+    await this.sessionsService.deleteSession(refreshToken)
+  }
+
   private async issueAuthTokens(user: User): Promise<AuthTokens> {
     const token = await this.signAccessToken(user.id)
     const createSessionResult = await this.sessionsService.createSession(user.id)

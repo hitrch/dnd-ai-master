@@ -52,6 +52,11 @@ export class SessionsService {
     return { userId: row.user_id, refreshToken: newRefreshToken, expiresAt }
   }
 
+  async deleteSession(refreshToken: string) {
+    const tokenHash = this.hashData(refreshToken)
+    await this.sessionRepository.delete({ tokenHash })
+  }
+
   private generateToken(): string {
     return randomBytes(32).toString("base64url")
   }

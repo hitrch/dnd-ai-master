@@ -29,6 +29,7 @@ import {
   ApiConflictResponse,
   ApiCookieAuth,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiTags,
   ApiUnauthorizedResponse,
@@ -37,6 +38,7 @@ import { Public } from "./guard/public.decorator.js"
 import { CurrentUser } from "./guard/current-user.decorator.js"
 import type { Response, Request } from "express"
 import {
+  LOGOUT_HEADERS,
   REFRESH_COOKIE_HEADERS,
   REFRESH_COOKIE_NAME,
   REFRESH_COOKIE_OPTIONS,
@@ -108,17 +110,47 @@ export class AuthController {
   })
   @ApiUnauthorizedResponse({
     description: "Missing, invalid, expired or already used refresh token",
+    headers: LOGOUT_HEADERS,
   })
   async refresh(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<AuthTokensResponse> {
+    const refreshCookieToken = this.getRefreshCookie(req)
+    try {
+      const { accessToken, refreshToken, refreshTokenExpiresAt } =
+        await this.authService.refreshTokens(refreshCookieToken)
+      this.setRefreshTokenCookie(res, refreshToken, refreshTokenExpiresAt)
+      return { accessToken }
+    } catch (e) {
+      if (!(e instanceof UnauthorizedException)) throw e
+      this.clearRefreshCookie(res)
+      throw e
+    }
+  }
+
+  @Public()
+  @Post("logout")
+  @ApiCookieAuth(REFRESH_COOKIE_NAME)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse({
+    description: "User logged out",
+    headers: LOGOUT_HEADERS,
+  })
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const refreshCookieToken = this.getRefreshCookie(req)
+    await this.authService.logout(refreshCookieToken)
+    // Clear the cookie only after the session is deleted: if the DB call fails, the client keeps it and can retry logout.
+    this.clearRefreshCookie(res)
+  }
+
+  private clearRefreshCookie(res: Response) {
+    res.clearCookie(REFRESH_COOKIE_NAME, REFRESH_COOKIE_OPTIONS)
+  }
+
+  private getRefreshCookie(req: Request): string | undefined {
     const raw = req.cookies[REFRESH_COOKIE_NAME]
-    const refreshCookieToken = typeof raw === "string" ? raw : undefined
-    const { accessToken, refreshToken, refreshTokenExpiresAt } =
-      await this.authService.refreshTokens(refreshCookieToken)
-    this.setRefreshTokenCookie(res, refreshToken, refreshTokenExpiresAt)
-    return { accessToken }
+    return typeof raw === "string" ? raw : undefined
   }
 
   private setRefreshTokenCookie(res: Response, refreshToken: string, expiresAt: Date) {

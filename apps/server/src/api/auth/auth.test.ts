@@ -1,6 +1,9 @@
+import "reflect-metadata"
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { ConflictException, UnauthorizedException } from "@nestjs/common"
+import { ConflictException, RequestMethod, UnauthorizedException } from "@nestjs/common"
+import { HTTP_CODE_METADATA, METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants.js"
+import { IS_PUBLIC_KEY } from "./guard/public.decorator.js"
 import { JwtService } from "@nestjs/jwt"
 import argon2 from "argon2"
 import {
@@ -60,6 +63,7 @@ interface FakeSessions {
   sessionsService: SessionsService
   createdFor: string[]
   rotated: string[]
+  deleted: string[]
 }
 
 type RotateResult = Awaited<ReturnType<SessionsService["rotateSession"]>>
@@ -67,7 +71,11 @@ type RotateResult = Awaited<ReturnType<SessionsService["rotateSession"]>>
 function fakeSessionsService(rotateResult: RotateResult = null): FakeSessions {
   const createdFor: string[] = []
   const rotated: string[] = []
+  const deleted: string[] = []
   const sessionsService = {
+    deleteSession: async (refreshToken: string) => {
+      deleted.push(refreshToken)
+    },
     createSession: async (userId: string) => {
       createdFor.push(userId)
       return { refreshToken: `refresh-${createdFor.length}`, expiresAt: refreshExpiresAt }
@@ -77,7 +85,7 @@ function fakeSessionsService(rotateResult: RotateResult = null): FakeSessions {
       return rotateResult
     },
   } as unknown as SessionsService
-  return { sessionsService, createdFor, rotated }
+  return { sessionsService, createdFor, rotated, deleted }
 }
 
 function makeAuth(usersService: UsersService, sessions = fakeSessionsService()): AuthService {
@@ -326,10 +334,46 @@ test("refreshTokens: unknown, expired or used token (rotation gives null) gives 
   assert.deepEqual(sessions.rotated, ["used-refresh"])
 })
 
+// --- AuthService.logout ---
+
+test("logout: deletes the session of the given refresh token", async () => {
+  const { usersService } = fakeUsersService()
+  const sessions = fakeSessionsService()
+
+  assert.equal(await makeAuth(usersService, sessions).logout("some-refresh"), undefined)
+  assert.deepEqual(sessions.deleted, ["some-refresh"])
+  assert.deepEqual(sessions.createdFor, [])
+  assert.deepEqual(sessions.rotated, [])
+})
+
+test("logout: missing or empty token succeeds without touching sessions", async () => {
+  const { usersService } = fakeUsersService()
+  for (const token of [undefined, ""]) {
+    const sessions = fakeSessionsService()
+
+    assert.equal(await makeAuth(usersService, sessions).logout(token), undefined)
+    assert.deepEqual(sessions.deleted, [])
+  }
+})
+
+test("logout: is idempotent — the same token twice succeeds both times", async () => {
+  const { usersService } = fakeUsersService()
+  const sessions = fakeSessionsService()
+  const auth = makeAuth(usersService, sessions)
+
+  await auth.logout("some-refresh")
+  await auth.logout("some-refresh")
+  assert.deepEqual(sessions.deleted, ["some-refresh", "some-refresh"])
+})
+
 // --- AuthController ---
 
 function fakeAuthService(calls: unknown[][]): AuthService {
   return {
+    logout: async (...args: unknown[]) => {
+      calls.push(["logout", ...args])
+      if (args[0] === "db-down") throw new Error("connection lost")
+    },
     register: async (...args: unknown[]) => {
       calls.push(["register", ...args])
       return {
@@ -353,6 +397,7 @@ function fakeAuthService(calls: unknown[][]): AuthService {
     refreshTokens: async (...args: unknown[]) => {
       calls.push(["refreshTokens", ...args])
       if (args[0] === undefined) throw new UnauthorizedException("Invalid refresh token")
+      if (args[0] === "db-down") throw new Error("connection lost")
       return {
         accessToken: "f",
         refreshToken: "refresh-f",
@@ -369,17 +414,23 @@ function requestWithCookies(cookies: Record<string, unknown>): Request {
 interface FakeResponse {
   res: Response
   cookies: [name: string, value: unknown, options: Record<string, unknown>][]
+  cleared: [name: string, options: Record<string, unknown>][]
 }
 
 function fakeResponse(): FakeResponse {
   const cookies: FakeResponse["cookies"] = []
+  const cleared: FakeResponse["cleared"] = []
   const res = {
     cookie: (name: string, value: unknown, options: Record<string, unknown>) => {
       cookies.push([name, value, options])
       return res
     },
+    clearCookie: (name: string, options: Record<string, unknown>) => {
+      cleared.push([name, options])
+      return res
+    },
   } as unknown as Response
-  return { res, cookies }
+  return { res, cookies, cleared }
 }
 
 const expectedCookieOptions = {
@@ -458,6 +509,115 @@ test("AuthController.refresh: a missing or non-string cookie reaches the service
 
     await rejectsUnauthorized(controller.refresh(requestWithCookies(cookies), res))
     assert.deepEqual(calls, [["refreshTokens", undefined]])
-    assert.equal(set.length, 0, "no cookie is set on 401")
+    assert.equal(set.length, 0, "no new cookie is set on 401")
   }
+})
+
+// --- AuthController.logout ---
+
+// The browser drops a cookie only when path/secure/sameSite match the ones it was set with.
+const expectedClearOptions = {
+  httpOnly: true,
+  secure: true,
+  sameSite: "strict",
+  path: "/auth",
+}
+
+test("AuthController.logout: passes the cookie value, clears the cookie, no body", async () => {
+  const calls: unknown[][] = []
+  const controller = new AuthController(fakeAuthService(calls))
+  const { res, cookies, cleared } = fakeResponse()
+  const body = await controller.logout(requestWithCookies({ refresh_token: "from-cookie" }), res)
+
+  assert.equal(body, undefined)
+  assert.deepEqual(calls, [["logout", "from-cookie"]])
+  assert.equal(cookies.length, 0, "logout sets no new cookie")
+  assert.equal(cleared.length, 1)
+  const [name, options] = cleared[0]!
+  assert.equal(name, "refresh_token")
+  assert.deepEqual(options, expectedClearOptions)
+  assert.equal("expires" in options, false)
+  assert.equal("maxAge" in options, false)
+})
+
+test("AuthController.logout: a missing or non-string cookie still succeeds and clears it", async () => {
+  for (const cookies of [{}, { other: "x" }, { refresh_token: { a: 1 } }, { refresh_token: 42 }]) {
+    const calls: unknown[][] = []
+    const controller = new AuthController(fakeAuthService(calls))
+    const { res, cleared } = fakeResponse()
+
+    assert.equal(await controller.logout(requestWithCookies(cookies), res), undefined)
+    assert.deepEqual(calls, [["logout", undefined]])
+    assert.deepEqual(cleared, [["refresh_token", expectedClearOptions]])
+  }
+})
+
+test("AuthController.logout: a database failure propagates (500), the cookie is kept for a retry", async () => {
+  const controller = new AuthController(fakeAuthService([]))
+  const { res, cleared } = fakeResponse()
+
+  await assert.rejects(
+    controller.logout(requestWithCookies({ refresh_token: "db-down" }), res),
+    /connection lost/,
+  )
+  assert.equal(cleared.length, 0)
+})
+
+// --- AuthController.refresh: clearing a dead cookie ---
+
+test("AuthController.refresh: a 401 clears the cookie and keeps the same exception", async () => {
+  const original = new UnauthorizedException("Invalid refresh token")
+  const controller = new AuthController({
+    refreshTokens: async () => {
+      throw original
+    },
+  } as unknown as AuthService)
+  const { res, cookies, cleared } = fakeResponse()
+
+  await assert.rejects(
+    controller.refresh(requestWithCookies({ refresh_token: "used" }), res),
+    (e) => e === original,
+  )
+  assert.deepEqual(cleared, [["refresh_token", expectedClearOptions]])
+  assert.equal(cookies.length, 0)
+})
+
+test("AuthController.refresh: a missing or non-string cookie gets a 401 with the cookie cleared", async () => {
+  for (const cookies of [{}, { other: "x" }, { refresh_token: { a: 1 } }]) {
+    const controller = new AuthController(fakeAuthService([]))
+    const { res, cleared } = fakeResponse()
+
+    await rejectsUnauthorized(controller.refresh(requestWithCookies(cookies), res))
+    assert.deepEqual(cleared, [["refresh_token", expectedClearOptions]])
+  }
+})
+
+test("AuthController.refresh: a non-401 failure propagates and keeps the cookie", async () => {
+  const controller = new AuthController(fakeAuthService([]))
+  const { res, cookies, cleared } = fakeResponse()
+
+  await assert.rejects(
+    controller.refresh(requestWithCookies({ refresh_token: "db-down" }), res),
+    /connection lost/,
+  )
+  assert.equal(cleared.length, 0, "the token may still be valid, a retry can succeed")
+  assert.equal(cookies.length, 0)
+})
+
+test("AuthController.refresh: success sets the new cookie and clears nothing", async () => {
+  const controller = new AuthController(fakeAuthService([]))
+  const { res, cookies, cleared } = fakeResponse()
+  await controller.refresh(requestWithCookies({ refresh_token: "from-cookie" }), res)
+
+  assert.equal(cookies.length, 1)
+  assert.equal(cleared.length, 0)
+})
+
+test("AuthController.logout: public route answering 204", () => {
+  const handler = AuthController.prototype.logout
+
+  assert.equal(Reflect.getMetadata(IS_PUBLIC_KEY, handler), true)
+  assert.equal(Reflect.getMetadata(HTTP_CODE_METADATA, handler), 204)
+  assert.equal(Reflect.getMetadata(PATH_METADATA, handler), "logout")
+  assert.equal(Reflect.getMetadata(METHOD_METADATA, handler), RequestMethod.POST)
 })
