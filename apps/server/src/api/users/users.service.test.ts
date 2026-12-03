@@ -121,3 +121,21 @@ test("createUser: non-database error is rethrown as is, nothing logged", async (
   })
   assert.equal(loggerError.mock.callCount(), 0)
 })
+
+// --- findAllUsers ---
+
+test("findAllUsers: sorting is done by the database (ORDER BY created_at ASC)", async () => {
+  const options: unknown[] = []
+  const rows = [{ id: "a" }, { id: "b" }]
+  const repository = {
+    find: async (findOptions: unknown) => {
+      options.push(findOptions)
+      return rows
+    },
+  } as unknown as Repository<User>
+
+  const result = await new UsersService(repository).findAllUsers()
+
+  assert.deepEqual(options, [{ order: { createdAt: "ASC" } }])
+  assert.equal(result, rows, "rows are returned as the database gave them, not re-sorted")
+})

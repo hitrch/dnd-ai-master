@@ -45,7 +45,7 @@ function fakeUsersService(
       created.push(data)
       return options.createUser
         ? options.createUser(data)
-        : Promise.resolve({ id, ...data, createdAt: new Date() } satisfies User)
+        : Promise.resolve({ id, ...data, role: "user", createdAt: new Date() } satisfies User)
     },
     findUserByEmail: async (value: string) => stored.find((u) => u.email === value) ?? null,
     findUserById: async (value: string) => stored.find((u) => u.id === value) ?? null,
@@ -93,7 +93,13 @@ function makeAuth(usersService: UsersService, sessions = fakeSessionsService()):
 }
 
 async function storedUser(): Promise<User> {
-  return { id, email, passwordHash: await argon2.hash(password), createdAt: new Date() }
+  return {
+    id,
+    email,
+    passwordHash: await argon2.hash(password),
+    role: "user",
+    createdAt: new Date(),
+  }
 }
 
 async function decode(token: string): Promise<Record<string, unknown>> {

@@ -34,4 +34,8 @@ export class UsersService {
   async findUserById(id: string): Promise<User | null> {
     return await this.userRepository.findOneBy({ id })
   }
+
+  async findAllUsers(): Promise<User[]> {
+    return await this.userRepository.find({ order: { createdAt: "ASC" } })
+  }
 }
