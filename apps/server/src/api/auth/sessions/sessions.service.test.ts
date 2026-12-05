@@ -1,10 +1,10 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import type { Repository } from "typeorm"
+import type { EntityManager, Repository } from "typeorm"
 import type { ConfigService } from "@nestjs/config"
 import type { Env } from "../../config/env.js"
-import type { Session } from "./session.entity.js"
+import { Session } from "./session.entity.js"
 import { SessionsService } from "./sessions.service.js"
 
 const userId = "8f0e6a8e-1c1b-4d38-9a51-0d6c7d3f2a11"
@@ -226,6 +226,53 @@ test("deleteSession: the raw token never reaches the repository", async () => {
   await service.deleteSession(oldRefreshToken)
 
   assert.ok(!JSON.stringify(deleted).includes(oldRefreshToken))
+})
+
+// --- deleteSessionsByUserId ---
+
+// An EntityManager stand-in: hands out its own repository for Session and records the calls.
+function fakeManager() {
+  const deleted: Saved[] = []
+  const entities: unknown[] = []
+  const manager = {
+    getRepository: (entity: unknown) => {
+      entities.push(entity)
+      return {
+        delete: async (criteria: Saved) => {
+          deleted.push(criteria)
+          return { raw: [], affected: 3 }
+        },
+      }
+    },
+  } as unknown as EntityManager
+  return { manager, deleted, entities }
+}
+
+test("deleteSessionsByUserId: one DELETE by userId, nothing else", async () => {
+  const { service, deleted, queries, saved } = makeService()
+
+  assert.equal(await service.deleteSessionsByUserId(userId), undefined)
+
+  assert.deepEqual(deleted, [{ userId }])
+  assert.deepEqual(queries, [])
+  assert.deepEqual(saved, [])
+})
+
+test("deleteSessionsByUserId: with a manager the DELETE goes through it, not the injected repository", async () => {
+  const { service, deleted } = makeService()
+  const tx = fakeManager()
+
+  await service.deleteSessionsByUserId(userId, tx.manager)
+
+  assert.deepEqual(tx.entities, [Session])
+  assert.deepEqual(tx.deleted, [{ userId }])
+  assert.deepEqual(deleted, [], "the injected repository is outside the transaction")
+})
+
+test("deleteSessionsByUserId: no sessions to delete is not an error", async () => {
+  const { service } = makeService()
+
+  assert.equal(await service.deleteSessionsByUserId(userId), undefined)
 })
 
 test("deleteSession: nothing matched (unknown or already deleted) resolves without error", async () => {

@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common"
 import { InjectRepository } from "@nestjs/typeorm"
 import { Session } from "./session.entity.js"
-import { MoreThan, type Repository } from "typeorm"
+import { type EntityManager, MoreThan, type Repository } from "typeorm"
 import { createHash, randomBytes } from "node:crypto"
 import { ConfigService } from "@nestjs/config"
 import type { Env } from "../../config/env.js"
@@ -52,9 +52,14 @@ export class SessionsService {
     return { userId: row.user_id, refreshToken: newRefreshToken, expiresAt }
   }
 
-  async deleteSession(refreshToken: string) {
+  async deleteSession(refreshToken: string): Promise<void> {
     const tokenHash = this.hashData(refreshToken)
     await this.sessionRepository.delete({ tokenHash })
+  }
+
+  async deleteSessionsByUserId(userId: string, manager?: EntityManager): Promise<void> {
+    const repository = manager ? manager.getRepository(Session) : this.sessionRepository
+    await repository.delete({ userId })
   }
 
   private generateToken(): string {

@@ -45,7 +45,13 @@ function fakeUsersService(
       created.push(data)
       return options.createUser
         ? options.createUser(data)
-        : Promise.resolve({ id, ...data, role: "user", createdAt: new Date() } satisfies User)
+        : Promise.resolve({
+            id,
+            ...data,
+            role: "user",
+            createdAt: new Date(),
+            deletedAt: null,
+          } satisfies User)
     },
     findUserByEmail: async (value: string) => stored.find((u) => u.email === value) ?? null,
     findUserById: async (value: string) => stored.find((u) => u.id === value) ?? null,
@@ -64,6 +70,7 @@ interface FakeSessions {
   createdFor: string[]
   rotated: string[]
   deleted: string[]
+  deletedForUser: string[]
 }
 
 type RotateResult = Awaited<ReturnType<SessionsService["rotateSession"]>>
@@ -72,9 +79,13 @@ function fakeSessionsService(rotateResult: RotateResult = null): FakeSessions {
   const createdFor: string[] = []
   const rotated: string[] = []
   const deleted: string[] = []
+  const deletedForUser: string[] = []
   const sessionsService = {
     deleteSession: async (refreshToken: string) => {
       deleted.push(refreshToken)
+    },
+    deleteSessionsByUserId: async (userId: string) => {
+      deletedForUser.push(userId)
     },
     createSession: async (userId: string) => {
       createdFor.push(userId)
@@ -85,7 +96,7 @@ function fakeSessionsService(rotateResult: RotateResult = null): FakeSessions {
       return rotateResult
     },
   } as unknown as SessionsService
-  return { sessionsService, createdFor, rotated, deleted }
+  return { sessionsService, createdFor, rotated, deleted, deletedForUser }
 }
 
 function makeAuth(usersService: UsersService, sessions = fakeSessionsService()): AuthService {
@@ -99,6 +110,7 @@ async function storedUser(): Promise<User> {
     passwordHash: await argon2.hash(password),
     role: "user",
     createdAt: new Date(),
+    deletedAt: null,
   }
 }
 
@@ -304,12 +316,23 @@ test("getCurrentUser: a user deleted after the token was issued gives 401", asyn
 
 const rotated = { userId: id, refreshToken: "rotated-refresh", expiresAt: refreshExpiresAt }
 
+// A live user the rotated session belongs to (refresh looks the owner up after rotation).
+const liveUser: User = {
+  id,
+  email,
+  passwordHash: "hash",
+  role: "user",
+  createdAt: new Date(),
+  deletedAt: null,
+}
+
 test("refreshTokens: rotates the session and signs a new access token for its user", async () => {
-  const { usersService } = fakeUsersService()
+  const { usersService } = fakeUsersService({ stored: [liveUser] })
   const sessions = fakeSessionsService(rotated)
   const result = await makeAuth(usersService, sessions).refreshTokens("old-refresh")
 
   assert.deepEqual(sessions.rotated, ["old-refresh"])
+  assert.deepEqual(sessions.deletedForUser, [], "a live user keeps the sessions")
   assert.deepEqual(sessions.createdFor, [], "refresh rotates, it does not create a session")
   assert.equal(result.refreshToken, "rotated-refresh")
   assert.equal(result.refreshTokenExpiresAt, refreshExpiresAt)
@@ -338,6 +361,31 @@ test("refreshTokens: unknown, expired or used token (rotation gives null) gives 
 
   assert.equal(message, "Invalid refresh token")
   assert.deepEqual(sessions.rotated, ["used-refresh"])
+})
+
+test("refreshTokens: owner is gone (soft-deleted) -> the same 401, no access token, all owner's sessions removed", async (t) => {
+  // UsersService.findUserById does not see soft-deleted users: for a deleted owner it gives null.
+  const { usersService } = fakeUsersService({ stored: [] })
+  const sessions = fakeSessionsService(rotated)
+  const sign = t.mock.method(JwtService.prototype, "signAsync")
+
+  const message = await rejectsUnauthorized(
+    makeAuth(usersService, sessions).refreshTokens("old-refresh"),
+  )
+
+  assert.equal(message, "Invalid refresh token", "must not reveal that the account was deleted")
+  assert.deepEqual(sessions.rotated, ["old-refresh"])
+  assert.deepEqual(sessions.deletedForUser, [id])
+  assert.equal(sign.mock.callCount(), 0, "no access token is signed")
+})
+
+test("refreshTokens: the owner is looked up by the userId of the rotated session", async () => {
+  const otherId = "22222222-2222-4222-8222-222222222222"
+  const { usersService } = fakeUsersService({ stored: [{ ...liveUser, id: otherId }] })
+  const sessions = fakeSessionsService(rotated)
+
+  await rejectsUnauthorized(makeAuth(usersService, sessions).refreshTokens("old-refresh"))
+  assert.deepEqual(sessions.deletedForUser, [id])
 })
 
 // --- AuthService.logout ---

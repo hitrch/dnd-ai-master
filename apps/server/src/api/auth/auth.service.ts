@@ -12,6 +12,7 @@ export type AuthTokens = {
   refreshTokenExpiresAt: Date
 }
 const INVALID_REFRESH_TOKEN = "Invalid refresh token"
+const INVALID_ACCESS_TOKEN = "Invalid access token"
 
 @Injectable()
 export class AuthService {
@@ -45,6 +46,12 @@ export class AuthService {
     const session = await this.sessionsService.rotateSession(refreshToken)
     if (!session) throw new UnauthorizedException(INVALID_REFRESH_TOKEN)
 
+    const user = await this.usersService.findUserById(session.userId)
+    if (!user) {
+      await this.sessionsService.deleteSessionsByUserId(session.userId)
+      throw new UnauthorizedException(INVALID_REFRESH_TOKEN)
+    }
+
     const accessToken = await this.signAccessToken(session.userId)
     return {
       accessToken,
@@ -74,7 +81,7 @@ export class AuthService {
 
   async getCurrentUser(id: string): Promise<MeResponse> {
     const user = await this.usersService.findUserById(id)
-    if (!user) throw new UnauthorizedException(INVALID_REFRESH_TOKEN)
+    if (!user) throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
     return { id: user.id, email: user.email }
   }
 }

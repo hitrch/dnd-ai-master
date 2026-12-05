@@ -2,10 +2,16 @@ import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/commo
 import { UsersService } from "../users/users.service.js"
 import type { ManagedUser, UserRole } from "@dnd/shared"
 import type { User } from "../users/user.entity.js"
+import { DataSource } from "typeorm"
+import { SessionsService } from "../auth/sessions/sessions.service.js"
 
 @Injectable()
 export class AdminService {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly dataSource: DataSource,
+    private readonly sessionsService: SessionsService,
+  ) {}
 
   async getUsers(): Promise<ManagedUser[]> {
     return (await this.usersService.findAllUsers()).map((user) =>
@@ -28,5 +34,16 @@ export class AdminService {
       role: user.role,
       createdAt: user.createdAt.toISOString(),
     }
+  }
+
+  async deleteUserById(adminId: string, targetId: string): Promise<void> {
+    if (adminId === targetId) throw new ForbiddenException("Can't delete yourself")
+
+    await this.dataSource.transaction(async (manager) => {
+      const userDeleteResult = await this.usersService.softDeleteUserById(targetId, manager)
+      if (!userDeleteResult) throw new NotFoundException("User not found")
+
+      await this.sessionsService.deleteSessionsByUserId(targetId, manager)
+    })
   }
 }

@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, InternalServerErrorException, Logger } from "@nestjs/common"
-import { QueryFailedError, type Repository } from "typeorm"
+import { type EntityManager, QueryFailedError, type Repository } from "typeorm"
 import { InjectRepository } from "@nestjs/typeorm"
 import { User } from "./user.entity.js"
 import type { UserRole } from "@dnd/shared"
@@ -45,5 +45,11 @@ export class UsersService {
     if (!userToUpdate) return null
 
     return await this.userRepository.save({ ...userToUpdate, role })
+  }
+
+  async softDeleteUserById(id: string, manager?: EntityManager): Promise<boolean> {
+    const repository = manager ? manager.getRepository(User) : this.userRepository
+    const deleteResult = await repository.softDelete(id)
+    return !!deleteResult.affected
   }
 }

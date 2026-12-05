@@ -1,9 +1,20 @@
-import { Body, Controller, Get, Param, Patch, UseGuards } from "@nestjs/common"
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  UseGuards,
+} from "@nestjs/common"
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiBody,
   ApiForbiddenResponse,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiParam,
@@ -63,5 +74,23 @@ export class AdminController {
     @Body(new ZodValidationPipe(UpdateUserRoleBodySchema)) body: UpdateUserRoleBody,
   ): Promise<ManagedUser> {
     return this.adminService.updateUserRole(adminId, targetId, body.role)
+  }
+
+  @Delete("users/:id")
+  @ApiParam({ name: "id", schema: zodToOpenApiSchema(UuidSchema) })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse({
+    description: "User deleted",
+  })
+  @ApiBadRequestResponse({ description: "Invalid id" })
+  @ApiNotFoundResponse({ description: "User not found" })
+  @ApiForbiddenResponse({
+    description: "User does not have the required role or tries to delete own account",
+  })
+  async deleteUserById(
+    @CurrentUser() adminId: string,
+    @Param("id", UuidPipe) targetId: string,
+  ): Promise<void> {
+    await this.adminService.deleteUserById(adminId, targetId)
   }
 }

@@ -17,7 +17,14 @@ import { ROLES_KEY, Roles } from "./roles.decorator.js"
 const id = "8f0e6a8e-1c1b-4d38-9a51-0d6c7d3f2a11"
 
 function userWith(role: UserRole): User {
-  return { id, email: "vasya@mail.ru", passwordHash: "hash", role, createdAt: new Date() }
+  return {
+    id,
+    email: "vasya@mail.ru",
+    passwordHash: "hash",
+    role,
+    createdAt: new Date(),
+    deletedAt: null,
+  }
 }
 
 interface FakeUsers {

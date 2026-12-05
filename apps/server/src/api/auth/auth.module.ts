@@ -27,5 +27,6 @@ import { Session } from "./sessions/session.entity.js"
   ],
   controllers: [AuthController],
   providers: [AuthService, { provide: APP_GUARD, useClass: JwtAuthGuard }, SessionsService],
+  exports: [SessionsService],
 })
 export class AuthModule {}

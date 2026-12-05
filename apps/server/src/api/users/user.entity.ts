@@ -1,4 +1,4 @@
-import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from "typeorm"
+import { Column, CreateDateColumn, DeleteDateColumn, Entity, PrimaryGeneratedColumn } from "typeorm"
 import { type UserRole, UserRoleSchema } from "@dnd/shared"
 
 @Entity("users")
@@ -17,4 +17,7 @@ export class User {
 
   @CreateDateColumn({ type: "timestamptz" })
   createdAt!: Date
+
+  @DeleteDateColumn({ type: "timestamptz" })
+  deletedAt!: Date | null
 }

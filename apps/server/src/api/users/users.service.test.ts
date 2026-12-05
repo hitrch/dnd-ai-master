@@ -7,9 +7,9 @@ import {
   InternalServerErrorException,
   Logger,
 } from "@nestjs/common"
-import { QueryFailedError, type Repository } from "typeorm"
+import { type EntityManager, QueryFailedError, type Repository } from "typeorm"
 import { UsersService } from "./users.service.js"
-import type { User } from "./user.entity.js"
+import { User } from "./user.entity.js"
 
 const email = "vasya@mail.ru"
 const passwordHash = "$argon2id$v=19$m=65536,t=3,p=4$c2FsdA$aGFzaA"
@@ -164,6 +164,7 @@ const storedUser: User = {
   passwordHash,
   role: "user",
   createdAt: new Date("2026-12-01T10:00:00.000Z"),
+  deletedAt: null,
 }
 
 test("updateUserRole: unknown id -> null, nothing saved", async () => {
@@ -183,4 +184,58 @@ test("updateUserRole: saves the found user with only the role changed and return
   assert.deepEqual(saves, [{ ...storedUser, role: "admin" }])
   assert.deepEqual(result, { ...storedUser, role: "admin" })
   assert.ok(result?.createdAt instanceof Date, "a real entity, not a raw row")
+})
+
+// --- softDeleteUserById ---
+
+function softDeleteRepository(affected: number | undefined) {
+  const calls: unknown[] = []
+  const repository = {
+    softDelete: async (criteria: unknown) => {
+      calls.push(criteria)
+      return { affected, raw: [], generatedMaps: [] }
+    },
+  } as unknown as Repository<User>
+  return { repository, calls }
+}
+
+test("softDeleteUserById: one softDelete by id, true when a row was affected", async () => {
+  const { repository, calls } = softDeleteRepository(1)
+
+  assert.equal(await new UsersService(repository).softDeleteUserById(storedUser.id), true)
+  assert.deepEqual(calls, [storedUser.id])
+})
+
+test("softDeleteUserById: with a manager the soft delete goes through it, not the injected repository", async () => {
+  const { repository, calls } = softDeleteRepository(1)
+  const entities: unknown[] = []
+  const txCalls: unknown[] = []
+  const manager = {
+    getRepository: (entity: unknown) => {
+      entities.push(entity)
+      return {
+        softDelete: async (criteria: unknown) => {
+          txCalls.push(criteria)
+          return { affected: 1, raw: [], generatedMaps: [] }
+        },
+      }
+    },
+  } as unknown as EntityManager
+
+  assert.equal(await new UsersService(repository).softDeleteUserById(storedUser.id, manager), true)
+  assert.deepEqual(entities, [User])
+  assert.deepEqual(txCalls, [storedUser.id])
+  assert.deepEqual(calls, [], "the injected repository is outside the transaction")
+})
+
+test("softDeleteUserById: nothing affected (unknown or already deleted) -> false, not an error", async () => {
+  const { repository } = softDeleteRepository(0)
+
+  assert.equal(await new UsersService(repository).softDeleteUserById(storedUser.id), false)
+})
+
+test("softDeleteUserById: the driver did not report affected rows -> false, never a false success", async () => {
+  const { repository } = softDeleteRepository(undefined)
+
+  assert.equal(await new UsersService(repository).softDeleteUserById(storedUser.id), false)
 })
