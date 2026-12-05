@@ -2,6 +2,7 @@ import { ConflictException, Injectable, InternalServerErrorException, Logger } f
 import { QueryFailedError, type Repository } from "typeorm"
 import { InjectRepository } from "@nestjs/typeorm"
 import { User } from "./user.entity.js"
+import type { UserRole } from "@dnd/shared"
 
 type CreateUserData = Pick<User, "email" | "passwordHash">
 const PG_UNIQUE_VIOLATION = "23505"
@@ -37,5 +38,12 @@ export class UsersService {
 
   async findAllUsers(): Promise<User[]> {
     return await this.userRepository.find({ order: { createdAt: "ASC" } })
+  }
+
+  async updateUserRole(id: string, role: UserRole): Promise<User | null> {
+    const userToUpdate = await this.userRepository.findOneBy({ id })
+    if (!userToUpdate) return null
+
+    return await this.userRepository.save({ ...userToUpdate, role })
   }
 }

@@ -1,8 +1,20 @@
 import "reflect-metadata"
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { GUARDS_METADATA } from "@nestjs/common/constants.js"
-import { AdminUsersResponseSchema } from "@dnd/shared"
+import {
+  GUARDS_METADATA,
+  METHOD_METADATA,
+  PATH_METADATA,
+  ROUTE_ARGS_METADATA,
+} from "@nestjs/common/constants.js"
+import { ForbiddenException, NotFoundException, RequestMethod } from "@nestjs/common"
+import {
+  ManagedUserSchema,
+  ManagedUsersResponseSchema,
+  UpdateUserRoleBodySchema,
+  type UserRole,
+} from "@dnd/shared"
+import { UuidPipe } from "../common/uuid.pipe.js"
 import type { UsersService } from "../users/users.service.js"
 import type { User } from "../users/user.entity.js"
 import { AdminService } from "./admin.service.js"
@@ -29,6 +41,25 @@ const users: User[] = [
 
 function adminService(stored: User[] = users): AdminService {
   return new AdminService({ findAllUsers: async () => stored } as unknown as UsersService)
+}
+
+const adminId = users[0]!.id
+const targetId = users[1]!.id
+
+// Fake UsersService.updateUserRole over an in-memory copy of `users`; records every call.
+function roleService() {
+  const stored = users.map((user) => ({ ...user }))
+  const calls: [string, UserRole][] = []
+  const usersService = {
+    updateUserRole: async (id: string, role: UserRole) => {
+      calls.push([id, role])
+      const user = stored.find((u) => u.id === id)
+      if (!user) return null
+      user.role = role
+      return user
+    },
+  } as unknown as UsersService
+  return { service: new AdminService(usersService), calls }
 }
 
 test("AdminService.getUsers: exactly id, email, role, createdAt; no password hash", async () => {
@@ -59,20 +90,23 @@ test("AdminService.getUsers: keeps the order of UsersService (the database sorts
 test("AdminService.getUsers: the result matches the shared response schema", async () => {
   const result = await adminService().getUsers()
 
-  assert.equal(AdminUsersResponseSchema.safeParse(result).success, true)
-  assert.equal(AdminUsersResponseSchema.safeParse([]).success, true)
+  assert.equal(ManagedUsersResponseSchema.safeParse(result).success, true)
+  assert.equal(ManagedUsersResponseSchema.safeParse([]).success, true)
 })
 
-test("AdminUsersResponseSchema: rejects an unknown role and a Date object", () => {
+test("ManagedUsersResponseSchema: rejects an unknown role and a Date object", () => {
   const valid = {
     id: users[0]!.id,
     email: "a@b.ru",
     role: "admin",
     createdAt: "2026-12-01T10:00:00.000Z",
   }
-  assert.equal(AdminUsersResponseSchema.safeParse([{ ...valid, role: "moderator" }]).success, false)
   assert.equal(
-    AdminUsersResponseSchema.safeParse([{ ...valid, createdAt: new Date() }]).success,
+    ManagedUsersResponseSchema.safeParse([{ ...valid, role: "moderator" }]).success,
+    false,
+  )
+  assert.equal(
+    ManagedUsersResponseSchema.safeParse([{ ...valid, createdAt: new Date() }]).success,
     false,
   )
 })
@@ -86,4 +120,133 @@ test("AdminController.getUsers: delegates to AdminService", async () => {
   const controller = new AdminController(adminService())
 
   assert.equal((await controller.getUsers()).length, 2)
+})
+
+// --- updateUserRole ---
+
+test("AdminService.updateUserRole: changes the role and returns exactly id, email, role, createdAt", async () => {
+  const { service, calls } = roleService()
+
+  const result = await service.updateUserRole(adminId, targetId, "admin")
+
+  assert.deepEqual(calls, [[targetId, "admin"]])
+  assert.deepEqual(result, {
+    id: targetId,
+    email: "vasya@mail.ru",
+    role: "admin",
+    createdAt: "2026-12-02T12:30:00.000Z",
+  })
+  assert.equal(ManagedUserSchema.safeParse(result).success, true)
+  assert.ok(!JSON.stringify(result).includes("argon2"), "hash must not leak")
+})
+
+test("AdminService.updateUserRole: the same role is not an error", async () => {
+  const { service } = roleService()
+
+  const result = await service.updateUserRole(adminId, targetId, "user")
+
+  assert.equal(result.role, "user")
+})
+
+test("AdminService.updateUserRole: another admin can be demoted (no hierarchy)", async () => {
+  const otherAdmin = "22222222-2222-4222-8222-222222222222"
+  const { service } = roleService()
+
+  await assert.rejects(service.updateUserRole(otherAdmin, otherAdmin, "user"), ForbiddenException)
+  assert.equal((await service.updateUserRole(otherAdmin, adminId, "user")).role, "user")
+})
+
+test("AdminService.updateUserRole: own role -> 403 before the database", async () => {
+  const { service, calls } = roleService()
+
+  for (const role of ["user", "admin"] as const) {
+    await assert.rejects(service.updateUserRole(adminId, adminId, role), (error: unknown) => {
+      assert.ok(error instanceof ForbiddenException, "expected ForbiddenException")
+      assert.equal(error.getStatus(), 403)
+      return true
+    })
+  }
+  assert.deepEqual(calls, [], "UsersService must not be called")
+})
+
+test("AdminService.updateUserRole: own id in upper case is still own id after UuidPipe", async () => {
+  const { service, calls } = roleService()
+
+  const fromPath = UuidPipe.transform(adminId.toUpperCase())
+
+  await assert.rejects(service.updateUserRole(adminId, fromPath, "user"), ForbiddenException)
+  assert.deepEqual(calls, [])
+})
+
+test("AdminService.updateUserRole: unknown user -> 404", async () => {
+  const { service } = roleService()
+
+  await assert.rejects(
+    service.updateUserRole(adminId, "33333333-3333-4333-8333-333333333333", "admin"),
+    (error: unknown) => {
+      assert.ok(error instanceof NotFoundException, "expected NotFoundException")
+      assert.equal(error.getStatus(), 404)
+      return true
+    },
+  )
+})
+
+test("UpdateUserRoleBodySchema: requires a known role, strips other fields", () => {
+  assert.deepEqual(UpdateUserRoleBodySchema.parse({ role: "admin", email: "x@y.ru" }), {
+    role: "admin",
+  })
+  assert.equal(UpdateUserRoleBodySchema.safeParse({}).success, false)
+  assert.equal(UpdateUserRoleBodySchema.safeParse({ role: "moderator" }).success, false)
+  assert.equal(UpdateUserRoleBodySchema.safeParse({ role: "ADMIN" }).success, false)
+})
+
+test("AdminController.updateUserRole: PATCH users/:id/role under the admin-only controller", () => {
+  const handler = AdminController.prototype.updateUserRole
+
+  assert.equal(Reflect.getMetadata(METHOD_METADATA, handler), RequestMethod.PATCH)
+  assert.equal(Reflect.getMetadata(PATH_METADATA, handler), "users/:id/role")
+  assert.equal(Reflect.getMetadata(PATH_METADATA, AdminController), "admin")
+})
+
+test("AdminController.updateUserRole: the :id path param is read by @Param and validated by UuidPipe", () => {
+  const args = Object.values(
+    Reflect.getMetadata(ROUTE_ARGS_METADATA, AdminController, "updateUserRole") as Record<
+      string,
+      { index: number; data: unknown; pipes: unknown[] }
+    >,
+  )
+  const idArg = args.find((arg) => arg.data === "id")
+
+  assert.ok(idArg, "the id path param must be bound with @Param('id')")
+  assert.equal(idArg.index, 1, "the target id is the second argument")
+  assert.deepEqual(idArg.pipes, [UuidPipe])
+})
+
+// @nestjs/swagger does not export its metadata keys (DECORATORS lives under dist/, closed by "exports").
+const API_PARAMETERS = "swagger/apiParameters"
+
+test("AdminController.updateUserRole: Swagger documents :id as a UUID", () => {
+  const params = Reflect.getMetadata(API_PARAMETERS, AdminController.prototype.updateUserRole) as {
+    name: string
+    in: string
+    schema?: { format?: string }
+  }[]
+  const id = params.find((p) => p.name === "id")
+
+  assert.equal(id?.in, "path")
+  assert.equal(id?.schema?.format, "uuid")
+})
+
+test("AdminController.updateUserRole: passes current user, target id and role in that order", async () => {
+  const received: unknown[] = []
+  const service = {
+    updateUserRole: async (...args: unknown[]) => {
+      received.push(args)
+      return { id: targetId, email: "vasya@mail.ru", role: "admin", createdAt: "x" }
+    },
+  } as unknown as AdminService
+
+  await new AdminController(service).updateUserRole(adminId, targetId, { role: "admin" })
+
+  assert.deepEqual(received, [[adminId, targetId, "admin"]])
 })

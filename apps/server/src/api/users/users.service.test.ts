@@ -139,3 +139,48 @@ test("findAllUsers: sorting is done by the database (ORDER BY created_at ASC)", 
   assert.deepEqual(options, [{ order: { createdAt: "ASC" } }])
   assert.equal(result, rows, "rows are returned as the database gave them, not re-sorted")
 })
+
+// --- updateUserRole ---
+
+function roleRepository(found: User | null) {
+  const finds: unknown[] = []
+  const saves: unknown[] = []
+  const repository = {
+    findOneBy: async (where: unknown) => {
+      finds.push(where)
+      return found
+    },
+    save: async (data: unknown) => {
+      saves.push(data)
+      return data
+    },
+  } as unknown as Repository<User>
+  return { repository, finds, saves }
+}
+
+const storedUser: User = {
+  id: "8f0e6a8e-1c1b-4d38-9a51-0d6c7d3f2a11",
+  email,
+  passwordHash,
+  role: "user",
+  createdAt: new Date("2026-12-01T10:00:00.000Z"),
+}
+
+test("updateUserRole: unknown id -> null, nothing saved", async () => {
+  const { repository, finds, saves } = roleRepository(null)
+
+  assert.equal(await new UsersService(repository).updateUserRole(storedUser.id, "admin"), null)
+  assert.deepEqual(finds, [{ id: storedUser.id }])
+  assert.deepEqual(saves, [])
+})
+
+test("updateUserRole: saves the found user with only the role changed and returns it", async () => {
+  const { repository, finds, saves } = roleRepository({ ...storedUser })
+
+  const result = await new UsersService(repository).updateUserRole(storedUser.id, "admin")
+
+  assert.deepEqual(finds, [{ id: storedUser.id }])
+  assert.deepEqual(saves, [{ ...storedUser, role: "admin" }])
+  assert.deepEqual(result, { ...storedUser, role: "admin" })
+  assert.ok(result?.createdAt instanceof Date, "a real entity, not a raw row")
+})

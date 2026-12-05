@@ -23,16 +23,21 @@ export const MeResponseSchema = z.object({
 })
 export type MeResponse = z.infer<typeof MeResponseSchema>
 
-export const RoleSchema = z.enum(["admin", "user"])
-export type Role = z.infer<typeof RoleSchema>
+export const UserRoleSchema = z.enum(["admin", "user"])
+export type UserRole = z.infer<typeof UserRoleSchema>
 
-export const AdminUserSchema = z.object({
+export const ManagedUserSchema = z.object({
   id: z.uuid(),
   email: z.email(),
-  role: RoleSchema,
+  role: UserRoleSchema,
   createdAt: z.iso.datetime(),
 })
-export type AdminUser = z.infer<typeof AdminUserSchema>
+export type ManagedUser = z.infer<typeof ManagedUserSchema>
 
-export const AdminUsersResponseSchema = z.array(AdminUserSchema)
-export type AdminUsersResponse = z.infer<typeof AdminUsersResponseSchema>
+export const ManagedUsersResponseSchema = z.array(ManagedUserSchema)
+export type ManagedUsersResponse = z.infer<typeof ManagedUsersResponseSchema>
+
+export const UpdateUserRoleBodySchema = z.object({
+  role: UserRoleSchema,
+})
+export type UpdateUserRoleBody = z.infer<typeof UpdateUserRoleBodySchema>

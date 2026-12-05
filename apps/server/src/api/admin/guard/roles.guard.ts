@@ -9,7 +9,7 @@ import { Reflector } from "@nestjs/core"
 import type { RequestWithUserId } from "../../auth/guard/guard.types.js"
 import { UsersService } from "../../users/users.service.js"
 import { ROLES_KEY } from "./roles.decorator.js"
-import type { Role } from "@dnd/shared"
+import type { UserRole } from "@dnd/shared"
 
 @Injectable()
 export class RolesGuard implements CanActivate {
@@ -19,7 +19,7 @@ export class RolesGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const roles = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES_KEY, [
+    const roles = this.reflector.getAllAndOverride<UserRole[] | undefined>(ROLES_KEY, [
       context.getHandler(),
       context.getClass(),
     ])

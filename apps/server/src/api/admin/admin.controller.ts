@@ -1,16 +1,30 @@
-import { Controller, Get, UseGuards } from "@nestjs/common"
+import { Body, Controller, Get, Param, Patch, UseGuards } from "@nestjs/common"
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiBody,
   ApiForbiddenResponse,
+  ApiNotFoundResponse,
   ApiOkResponse,
+  ApiParam,
   ApiTags,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger"
 import { AdminService } from "./admin.service.js"
 import { Roles } from "./guard/roles.decorator.js"
 import { RolesGuard } from "./guard/roles.guard.js"
-import { type AdminUsersResponse, AdminUsersResponseSchema } from "@dnd/shared"
+import {
+  type ManagedUser,
+  ManagedUserSchema,
+  type ManagedUsersResponse,
+  ManagedUsersResponseSchema,
+  type UpdateUserRoleBody,
+  UpdateUserRoleBodySchema,
+} from "@dnd/shared"
 import { zodToOpenApiSchema } from "../common/zod-to-open-api-schema.js"
+import { ZodValidationPipe } from "../common/zod-validation.pipe.js"
+import { CurrentUser } from "../auth/guard/current-user.decorator.js"
+import { UuidPipe, UuidSchema } from "../common/uuid.pipe.js"
 
 @ApiTags("admin")
 @UseGuards(RolesGuard)
@@ -24,10 +38,30 @@ export class AdminController {
 
   @Get("users")
   @ApiOkResponse({
-    schema: zodToOpenApiSchema(AdminUsersResponseSchema),
+    schema: zodToOpenApiSchema(ManagedUsersResponseSchema),
     description: "List of users retrieved",
   })
-  async getUsers(): Promise<AdminUsersResponse> {
+  async getUsers(): Promise<ManagedUsersResponse> {
     return this.adminService.getUsers()
+  }
+
+  @Patch("users/:id/role")
+  @ApiBody({ schema: zodToOpenApiSchema(UpdateUserRoleBodySchema) })
+  @ApiParam({ name: "id", schema: zodToOpenApiSchema(UuidSchema) })
+  @ApiOkResponse({
+    schema: zodToOpenApiSchema(ManagedUserSchema),
+    description: "User with the requested role",
+  })
+  @ApiBadRequestResponse({ description: "Invalid id or unknown role" })
+  @ApiNotFoundResponse({ description: "User not found" })
+  @ApiForbiddenResponse({
+    description: "User does not have the required role or tries to change their own role",
+  })
+  async updateUserRole(
+    @CurrentUser() adminId: string,
+    @Param("id", UuidPipe) targetId: string,
+    @Body(new ZodValidationPipe(UpdateUserRoleBodySchema)) body: UpdateUserRoleBody,
+  ): Promise<ManagedUser> {
+    return this.adminService.updateUserRole(adminId, targetId, body.role)
   }
 }
