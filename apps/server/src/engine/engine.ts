@@ -35,7 +35,6 @@ import type {
   EnemySummary,
   ChangeLocationArgs,
   UpdateWorldBookArgs,
-  UpdateBookEventOutcome,
 } from "@dnd/shared"
 
 // Random number generator in [0, 1). Math.random in the game, replaced in tests.

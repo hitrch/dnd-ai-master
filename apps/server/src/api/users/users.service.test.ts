@@ -96,7 +96,7 @@ test("createUser: other database error -> 500, safe log line, no values leak", a
   })
 
   assert.equal(loggerError.mock.callCount(), 1)
-  const logged = inspect(loggerError.mock.calls[0]!.arguments, { depth: 10 })
+  const logged = inspect(loggerError.mock.calls[0].arguments, { depth: 10 })
   assert.ok(logged.includes("23514"), "log must name the SQLSTATE code")
   assert.ok(!logged.includes(passwordHash), "hash must not be logged")
   assert.ok(!logged.includes(email), "email must not be logged")

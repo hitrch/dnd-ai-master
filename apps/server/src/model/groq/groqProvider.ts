@@ -14,13 +14,20 @@ import type {
 } from "groq-sdk/resources/chat"
 import { ModelError } from "../modelError.js"
 import { isArrayNotEmpty, isPlainObject } from "../../utils.js"
+import { z } from "zod"
+
+const ToolUseErrorSchema = z.object({
+  status: z.literal(400),
+  error: z.object({
+    error: z.object({
+      code: z.literal("tool_use_failed"),
+    }),
+  }),
+})
 
 function isToolUseFailed(error: unknown): boolean {
-  return (
-    error instanceof APIError &&
-    error.status === 400 &&
-    error?.error?.error?.code === "tool_use_failed"
-  )
+  if (!(error instanceof APIError)) return false
+  return ToolUseErrorSchema.safeParse(error).success
 }
 
 export function translateToolDefinitionsToTools(
@@ -38,8 +45,9 @@ export function translateToolDefinitionsToTools(
   })
 }
 
-function parseRetryAfterMs(headers: Headers | undefined): number | undefined {
-  const retryAfterHeader = headers?.get("retry-after")
+function parseRetryAfterMs(headers: unknown): number | undefined {
+  if (!(headers instanceof Headers)) return undefined
+  const retryAfterHeader = headers.get("retry-after")
   if (retryAfterHeader === null || retryAfterHeader === undefined) return undefined
   const retryAfter = Number(retryAfterHeader)
   return Number.isFinite(retryAfter) ? retryAfter * 1000 : undefined

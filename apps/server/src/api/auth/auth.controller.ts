@@ -158,7 +158,7 @@ export class AuthController {
   }
 
   private getRefreshCookie(req: Request): string | undefined {
-    const raw = req.cookies[REFRESH_COOKIE_NAME]
+    const raw: unknown = req.cookies[REFRESH_COOKIE_NAME]
     return typeof raw === "string" ? raw : undefined
   }
 

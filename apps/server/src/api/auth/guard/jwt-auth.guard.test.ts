@@ -135,7 +135,7 @@ test("guard: wrong scheme, missing token, extra parts are 401", async () => {
 
 test("guard: tampered token is 401", async () => {
   const token = await jwt.signAsync({ sub: id })
-  const [header, payload, signature] = token.split(".")
+  const [header, , signature] = token.split(".")
   const forged = Buffer.from(JSON.stringify({ sub: "11111111-1111-4111-8111-111111111111" }))
   await assertRejected(withHeader(`Bearer ${header}.${forged.toString("base64url")}.${signature}`))
   await assertRejected(withHeader(`Bearer ${token.slice(0, -2)}xx`))

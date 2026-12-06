@@ -3,9 +3,14 @@ import { type EntityManager, QueryFailedError, type Repository } from "typeorm"
 import { InjectRepository } from "@nestjs/typeorm"
 import { User } from "./user.entity.js"
 import type { UserRole } from "@dnd/shared"
+import { z } from "zod"
 
 type CreateUserData = Pick<User, "email" | "passwordHash">
 const PG_UNIQUE_VIOLATION = "23505"
+const FAILED_TO_CREATE_USER_ERROR = "Failed to create user"
+const PgDriverErrorSchema = z.object({
+  code: z.string(),
+})
 
 @Injectable()
 export class UsersService {
@@ -18,11 +23,17 @@ export class UsersService {
       return await this.userRepository.save(userInfo)
     } catch (e) {
       if (e instanceof QueryFailedError) {
-        if ("code" in e.driverError && e.driverError.code === PG_UNIQUE_VIOLATION) {
-          throw new ConflictException("email already registered")
+        const driverErrorParseResult = PgDriverErrorSchema.safeParse(e.driverError)
+        if (!driverErrorParseResult.success) {
+          this.logger.error(e.message + " " + z.prettifyError(driverErrorParseResult.error))
+          throw new InternalServerErrorException(FAILED_TO_CREATE_USER_ERROR)
         }
-        this.logger.error(e.message + " code:" + e.driverError.code)
-        throw new InternalServerErrorException("failed to create user")
+
+        if (driverErrorParseResult.data.code === PG_UNIQUE_VIOLATION) {
+          throw new ConflictException("Email already registered")
+        }
+        this.logger.error(e.message + " code:" + driverErrorParseResult.data.code)
+        throw new InternalServerErrorException(FAILED_TO_CREATE_USER_ERROR)
       }
       throw e
     }

@@ -194,7 +194,7 @@ test("register: stores an argon2id hash of the password, never the password", as
   await makeAuth(usersService).register({ email, password })
 
   assert.equal(created.length, 1)
-  const data = created[0]!
+  const data = created[0]
   assert.deepEqual(Object.keys(data).sort(), ["email", "passwordHash"])
   assert.equal(data.email, email)
   assert.notEqual(data.passwordHash, password)
@@ -209,7 +209,7 @@ test("register: same password twice gives different hashes (salted)", async () =
   await service.register({ email, password })
   await service.register({ email: "petya@mail.ru", password })
 
-  assert.notEqual(created[0]!.passwordHash, created[1]!.passwordHash)
+  assert.notEqual(created[0].passwordHash, created[1].passwordHash)
 })
 
 test("register: returns an access token and a refresh session for the new user", async () => {
@@ -521,7 +521,7 @@ for (const route of ["register", "login"] as const) {
     assert.equal(AuthTokensResponseSchema.safeParse(body).success, true)
 
     assert.equal(cookies.length, 1)
-    const [name, value, options] = cookies[0]!
+    const [name, value, options] = cookies[0]
     assert.equal(name, "refresh_token")
     assert.equal(value, `refresh-${letter}`)
     assert.deepEqual(options, expectedCookieOptions)
@@ -536,7 +536,7 @@ test("AuthController: cookie options are not shared mutable state between respon
   await controller.login(first.res, { email, password })
   await controller.register(second.res, { email, password })
 
-  assert.notEqual(first.cookies[0]![2], second.cookies[0]![2])
+  assert.notEqual(first.cookies[0][2], second.cookies[0][2])
 })
 
 test("AuthController.refresh: passes the cookie value, sets the new cookie, body is only access", async () => {
@@ -548,7 +548,7 @@ test("AuthController.refresh: passes the cookie value, sets the new cookie, body
   assert.deepEqual(calls, [["refreshTokens", "from-cookie"]])
   assert.deepEqual(body, { accessToken: "f" })
   assert.equal(cookies.length, 1)
-  const [name, value, options] = cookies[0]!
+  const [name, value, options] = cookies[0]
   assert.equal(name, "refresh_token")
   assert.equal(value, "refresh-f")
   assert.deepEqual(options, expectedCookieOptions)
@@ -587,7 +587,7 @@ test("AuthController.logout: passes the cookie value, clears the cookie, no body
   assert.deepEqual(calls, [["logout", "from-cookie"]])
   assert.equal(cookies.length, 0, "logout sets no new cookie")
   assert.equal(cleared.length, 1)
-  const [name, options] = cleared[0]!
+  const [name, options] = cleared[0]
   assert.equal(name, "refresh_token")
   assert.deepEqual(options, expectedClearOptions)
   assert.equal("expires" in options, false)
@@ -671,8 +671,8 @@ test("AuthController.refresh: success sets the new cookie and clears nothing", a
 
 // @nestjs/throttler does not export its metadata keys: "THROTTLER:LIMIT"/"THROTTLER:TTL" + name.
 const throttleOf = (handler: object) => ({
-  limit: Reflect.getMetadata("THROTTLER:LIMITdefault", handler),
-  ttl: Reflect.getMetadata("THROTTLER:TTLdefault", handler),
+  limit: Reflect.getMetadata("THROTTLER:LIMITdefault", handler) as unknown,
+  ttl: Reflect.getMetadata("THROTTLER:TTLdefault", handler) as unknown,
 })
 
 test("AuthController: login and register have strict per-minute limits", () => {

@@ -1,10 +1,11 @@
-import { Injectable } from "@nestjs/common"
+import { Injectable, InternalServerErrorException, Logger } from "@nestjs/common"
 import { InjectRepository } from "@nestjs/typeorm"
 import { Session } from "./session.entity.js"
 import { type EntityManager, MoreThan, type Repository } from "typeorm"
 import { createHash, randomBytes } from "node:crypto"
 import { ConfigService } from "@nestjs/config"
 import type { Env } from "../../config/env.js"
+import { z } from "zod"
 
 export type CreateSessionResult = {
   refreshToken: string
@@ -15,8 +16,15 @@ export type RotateSessionResult = CreateSessionResult & {
   userId: string
 }
 
+const RotatedSessionRowSchema = z.object({
+  user_id: z.uuid(),
+})
+const RotatedSessionRowsSchema = z.array(RotatedSessionRowSchema)
+type RotatedSessionRow = z.infer<typeof RotatedSessionRowSchema>
+
 @Injectable()
 export class SessionsService {
+  private readonly logger = new Logger(SessionsService.name)
   private readonly msPerDay = 24 * 60 * 60 * 1000
 
   constructor(
@@ -47,7 +55,12 @@ export class SessionsService {
       .where({ tokenHash: oldTokenHash, expiresAt: MoreThan(new Date()) })
       .returning(["userId"])
       .execute()
-    const row = rotateResult.raw[0]
+    const rowsParseResult = RotatedSessionRowsSchema.safeParse(rotateResult.raw)
+    if (!rowsParseResult.success) {
+      this.logger.error(`Failed to rotate session: ${z.prettifyError(rowsParseResult.error)}`)
+      throw new InternalServerErrorException("Failed to refresh session")
+    }
+    const row: RotatedSessionRow | undefined = rowsParseResult.data[0]
     if (!row) return null
     return { userId: row.user_id, refreshToken: newRefreshToken, expiresAt }
   }

@@ -56,8 +56,8 @@ function adminService(stored: User[] = users): AdminService {
   )
 }
 
-const adminId = users[0]!.id
-const targetId = users[1]!.id
+const adminId = users[0].id
+const targetId = users[1].id
 
 // Fake UsersService.updateUserRole over an in-memory copy of `users`; records every call.
 function roleService() {
@@ -87,12 +87,12 @@ test("AdminService.getUsers: exactly id, email, role, createdAt; no password has
 test("AdminService.getUsers: createdAt is an ISO string, the same thing the client receives", async () => {
   const result = await adminService().getUsers()
 
-  assert.equal(result[0]!.createdAt, "2026-12-01T10:00:00.000Z")
+  assert.equal(result[0].createdAt, "2026-12-01T10:00:00.000Z")
   assert.deepEqual(JSON.parse(JSON.stringify(result)), result, "survives JSON unchanged")
 })
 
 test("AdminService.getUsers: keeps the order of UsersService (the database sorts)", async () => {
-  const result = await adminService([users[1]!, users[0]!]).getUsers()
+  const result = await adminService([users[1], users[0]]).getUsers()
 
   assert.deepEqual(
     result.map((u) => u.email),
@@ -109,7 +109,7 @@ test("AdminService.getUsers: the result matches the shared response schema", asy
 
 test("ManagedUsersResponseSchema: rejects an unknown role and a Date object", () => {
   const valid = {
-    id: users[0]!.id,
+    id: users[0].id,
     email: "a@b.ru",
     role: "admin",
     createdAt: "2026-12-01T10:00:00.000Z",

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/require-await -- async only to satisfy ActionStore; this in-memory store is replaced by the TypeORM one in 1.1.8 */
 import type { GameState } from "@dnd/shared"
 import { randomUUID } from "node:crypto"
 import type { ActionStore } from "../types.js"

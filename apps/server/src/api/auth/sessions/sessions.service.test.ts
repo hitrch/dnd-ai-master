@@ -80,8 +80,8 @@ test("createSession: saves exactly userId, tokenHash and expiresAt", async () =>
   await service.createSession(userId)
 
   assert.equal(saved.length, 1)
-  assert.deepEqual(Object.keys(saved[0]!).sort(), ["expiresAt", "tokenHash", "userId"])
-  assert.equal(saved[0]!.userId, userId)
+  assert.deepEqual(Object.keys(saved[0]).sort(), ["expiresAt", "tokenHash", "userId"])
+  assert.equal(saved[0].userId, userId)
 })
 
 test("createSession: the token is 32 random bytes in base64url", async () => {
@@ -96,9 +96,9 @@ test("createSession: only the SHA-256 hex of the token is stored, never the toke
   const { service, saved } = makeService()
   const { refreshToken } = await service.createSession(userId)
 
-  assert.equal(saved[0]!.tokenHash, sha256(refreshToken))
-  assert.match(String(saved[0]!.tokenHash), /^[0-9a-f]{64}$/)
-  assert.ok(!Object.values(saved[0]!).includes(refreshToken), "raw token must not be saved")
+  assert.equal(saved[0].tokenHash, sha256(refreshToken))
+  assert.match(String(saved[0].tokenHash), /^[0-9a-f]{64}$/)
+  assert.ok(!Object.values(saved[0]).includes(refreshToken), "raw token must not be saved")
 })
 
 test("createSession: returns the token and expiresAt, not the hash", async () => {
@@ -106,7 +106,7 @@ test("createSession: returns the token and expiresAt, not the hash", async () =>
   const result = await service.createSession(userId)
 
   assert.deepEqual(Object.keys(result).sort(), ["expiresAt", "refreshToken"])
-  assert.equal(result.expiresAt, saved[0]!.expiresAt)
+  assert.equal(result.expiresAt, saved[0].expiresAt)
 })
 
 test("createSession: expiresAt is now + REFRESH_TOKEN_EXPIRES_IN_DAYS", async () => {
@@ -117,7 +117,7 @@ test("createSession: expiresAt is now + REFRESH_TOKEN_EXPIRES_IN_DAYS", async ()
     const after = Date.now()
 
     assert.ok(expiresAt instanceof Date)
-    assert.ok(saved[0]!.expiresAt instanceof Date, "a Date is saved, not a number")
+    assert.ok(saved[0].expiresAt instanceof Date, "a Date is saved, not a number")
     assert.ok(expiresAt.getTime() >= before + days * msPerDay)
     assert.ok(expiresAt.getTime() <= after + days * msPerDay)
     assert.deepEqual(keys, ["REFRESH_TOKEN_EXPIRES_IN_DAYS"])
@@ -131,7 +131,7 @@ test("createSession: every call creates a new session with a new token (no reuse
 
   assert.equal(saved.length, 2)
   assert.notEqual(first.refreshToken, second.refreshToken)
-  assert.notEqual(saved[0]!.tokenHash, saved[1]!.tokenHash)
+  assert.notEqual(saved[0].tokenHash, saved[1].tokenHash)
 })
 
 // --- rotateSession ---
@@ -143,7 +143,7 @@ test("rotateSession: one UPDATE ... RETURNING, no find-then-update and no save",
   await service.rotateSession(oldRefreshToken)
 
   assert.equal(queries.length, 1)
-  assert.deepEqual(queries[0]!.calls, [
+  assert.deepEqual(queries[0].calls, [
     "createQueryBuilder",
     "update",
     "set",
@@ -160,7 +160,7 @@ test("rotateSession: matches by the hash of the old token and only unexpired ses
   await service.rotateSession(oldRefreshToken)
   const after = Date.now()
 
-  const where = queries[0]!.where!
+  const where = queries[0].where!
   assert.deepEqual(Object.keys(where).sort(), ["expiresAt", "tokenHash"])
   assert.equal(where.tokenHash, sha256(oldRefreshToken))
   const expiry = where.expiresAt as { type: string; value: Date }
@@ -176,7 +176,7 @@ test("rotateSession: writes the hash of the new token and a new sliding expiry",
   const after = Date.now()
 
   assert.ok(result)
-  const set = queries[0]!.set!
+  const set = queries[0].set!
   assert.deepEqual(Object.keys(set).sort(), ["expiresAt", "tokenHash"])
   assert.equal(set.tokenHash, sha256(result.refreshToken))
   assert.equal(set.expiresAt, result.expiresAt)
@@ -188,7 +188,7 @@ test("rotateSession: returns userId from the RETURNING row and a fresh base64url
   const { service, queries } = makeService(30, [{ user_id: userId }])
   const result = await service.rotateSession(oldRefreshToken)
 
-  assert.deepEqual(queries[0]!.returning, ["userId"], "array form takes entity property names")
+  assert.deepEqual(queries[0].returning, ["userId"], "array form takes entity property names")
   assert.ok(result)
   assert.deepEqual(Object.keys(result).sort(), ["expiresAt", "refreshToken", "userId"])
   assert.equal(result.userId, userId)
