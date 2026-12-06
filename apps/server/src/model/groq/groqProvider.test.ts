@@ -491,7 +491,7 @@ test("toMessages: more results than calls throws", () => {
 function recordingGroq() {
   const provider = new GroqProvider("test-key", "test-model", 1000)
   const requests: Record<string, unknown>[] = []
-  const completions = provider["_client"].chat.completions as unknown as {
+  const completions = provider["client"].chat.completions as unknown as {
     create: (request: Record<string, unknown>) => Promise<ChatCompletion>
   }
   completions.create = async (request) => {

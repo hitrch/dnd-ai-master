@@ -450,15 +450,15 @@ export function splitHistoryForSummary(
 }
 
 export class Master {
-  private readonly _roomId: string
-  private readonly _store: ActionStore
-  private _messages: StoryMessage[] = []
-  private readonly _model: ModelProvider
-  private readonly _rng: Rng
-  private readonly _maxRounds: number
-  private readonly _actionsToKeepFull: number
-  private readonly _oldActionsToSummarize: number
-  private _summary: string = ""
+  private readonly roomId: string
+  private readonly store: ActionStore
+  private messages: StoryMessage[] = []
+  private readonly model: ModelProvider
+  private readonly rng: Rng
+  private readonly maxRounds: number
+  private readonly actionsToKeepFull: number
+  private readonly oldActionsToSummarize: number
+  private summary: string = ""
 
   constructor(
     store: ActionStore,
@@ -480,54 +480,54 @@ export class Master {
     if (!Number.isInteger(oldActionsToSummarize) || oldActionsToSummarize <= 0)
       throw new Error("Actions to summarize must be an integer greater than 0")
 
-    this._store = store
-    this._roomId = roomId
-    this._model = model
-    this._rng = rng
-    this._maxRounds = maxRounds
-    this._actionsToKeepFull = actionsToKeepFull
-    this._oldActionsToSummarize = oldActionsToSummarize
+    this.store = store
+    this.roomId = roomId
+    this.model = model
+    this.rng = rng
+    this.maxRounds = maxRounds
+    this.actionsToKeepFull = actionsToKeepFull
+    this.oldActionsToSummarize = oldActionsToSummarize
   }
 
   async handleMessage(text: string): Promise<string> {
-    let draft = await this._store.startAction(this._roomId)
+    let draft = await this.store.startAction(this.roomId)
     try {
       const messages: StoryMessage[] = [{ messageType: "player_text", text }]
 
-      for (let i = 0; i < this._maxRounds; i++) {
+      for (let i = 0; i < this.maxRounds; i++) {
         const instructions =
           modelDefinition.modelInstruction +
-          (this._summary ? "\n" + "Story so far: " + this._summary : "") +
+          (this.summary ? "\n" + "Story so far: " + this.summary : "") +
           "\n" +
           "Current game state: " +
           JSON.stringify(draft)
-        const modelResponse = await this._model.generate(
-          [...this._messages, ...messages],
+        const modelResponse = await this.model.generate(
+          [...this.messages, ...messages],
           toolDefinitions,
           instructions,
         )
         messages.push(modelResponse)
         switch (modelResponse.messageType) {
           case "model_text": {
-            await this._store.commitAction(this._roomId, draft)
-            this._messages.push(...messages)
-            this._messages = compactHistory(this._messages, this._actionsToKeepFull)
+            await this.store.commitAction(this.roomId, draft)
+            this.messages.push(...messages)
+            this.messages = compactHistory(this.messages, this.actionsToKeepFull)
             const { messagesToSummarize, messagesToKeep } = splitHistoryForSummary(
-              this._messages,
-              this._actionsToKeepFull,
-              this._oldActionsToSummarize,
+              this.messages,
+              this.actionsToKeepFull,
+              this.oldActionsToSummarize,
             )
 
             if (messagesToSummarize.length) {
               try {
-                const summarizationModelResponse = await this._model.generate(
+                const summarizationModelResponse = await this.model.generate(
                   messagesToSummarize,
                   [],
-                  modelDefinition.summaryInstruction + "\n" + `Summary so far: ${this._summary}`,
+                  modelDefinition.summaryInstruction + "\n" + `Summary so far: ${this.summary}`,
                 )
                 if (summarizationModelResponse.messageType === "model_text") {
-                  this._summary = summarizationModelResponse.text
-                  this._messages = messagesToKeep
+                  this.summary = summarizationModelResponse.text
+                  this.messages = messagesToKeep
                 } else {
                   throw new Error(
                     `Invalid summarization model response: ${JSON.stringify(summarizationModelResponse)}`,
@@ -541,7 +541,7 @@ export class Master {
             return modelResponse.text
           }
           case "tool_calls": {
-            const executionResult = executeTools(modelResponse.calls, draft, this._rng)
+            const executionResult = executeTools(modelResponse.calls, draft, this.rng)
             draft = executionResult.state
             messages.push({ messageType: "tool_results", results: executionResult.results })
             break
@@ -552,9 +552,9 @@ export class Master {
           }
         }
       }
-      throw new Error(`Max round reached ${this._maxRounds}`)
+      throw new Error(`Max round reached ${this.maxRounds}`)
     } catch (e) {
-      await this._store.cancelAction(this._roomId)
+      await this.store.cancelAction(this.roomId)
       throw e
     }
   }

@@ -107,12 +107,12 @@ export function translateToModelError(arg: unknown): ModelError {
 }
 
 export class GeminiProvider implements ModelProvider {
-  private readonly _client: GoogleGenAI
-  private readonly _modelName: string
+  private readonly client: GoogleGenAI
+  private readonly modelName: string
 
   constructor(apiKey: string, modelName: string, timeout: number) {
-    this._client = new GoogleGenAI({ apiKey, httpOptions: { timeout } })
-    this._modelName = modelName
+    this.client = new GoogleGenAI({ apiKey, httpOptions: { timeout } })
+    this.modelName = modelName
   }
 
   async generate(
@@ -123,8 +123,8 @@ export class GeminiProvider implements ModelProvider {
     try {
       const contents = translateStoryMessagesToContent(messages)
       const tools = translateToolDefinitionsToTools(toolDefinitions)
-      const res = await this._client.models.generateContent({
-        model: this._modelName,
+      const res = await this.client.models.generateContent({
+        model: this.modelName,
         contents,
         config: { ...(toolDefinitions.length ? { tools } : {}), systemInstruction },
       })

@@ -411,7 +411,7 @@ test("toModelError: result is an Error named ModelError", () => {
 function recordingGemini() {
   const provider = new GeminiProvider("test-key", "test-model", 1000)
   const requests: { config?: Record<string, unknown> }[] = []
-  const models = provider["_client"].models as unknown as {
+  const models = provider["client"].models as unknown as {
     generateContent: (request: {
       config?: Record<string, unknown>
     }) => Promise<GenerateContentResponse>

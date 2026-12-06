@@ -135,12 +135,12 @@ export function translateStoryMessagesToMessages(
 }
 
 export class GroqProvider implements ModelProvider {
-  private readonly _client: Groq
-  private readonly _modelName: string
+  private readonly client: Groq
+  private readonly modelName: string
 
   constructor(apiKey: string, modelName: string, timeoutMs: number) {
-    this._client = new Groq({ apiKey, timeout: timeoutMs, maxRetries: 0 })
-    this._modelName = modelName
+    this.client = new Groq({ apiKey, timeout: timeoutMs, maxRetries: 0 })
+    this.modelName = modelName
   }
 
   async generate(
@@ -151,8 +151,8 @@ export class GroqProvider implements ModelProvider {
     try {
       const groqMessages = translateStoryMessagesToMessages(messages, systemInstruction)
       const tools = translateToolDefinitionsToTools(toolDefinitions)
-      const res = await this._client.chat.completions.create({
-        model: this._modelName,
+      const res = await this.client.chat.completions.create({
+        model: this.modelName,
         messages: groqMessages,
         ...(tools.length ? { tools } : {}),
       })
