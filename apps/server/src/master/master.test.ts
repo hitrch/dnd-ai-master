@@ -94,7 +94,7 @@ test("result contains parsed args and the engine event", () => {
     state,
     fixed(0.5),
   )
-  const rec = r.results[0]
+  const rec = r.results[0]!
   assert.ok(rec.isOk && rec.tool === "apply_damage")
   assert.deepEqual(rec.args, { targetId: "e1", ...d4 })
   assert.equal(rec.event.damage.hpBefore, 7)
@@ -105,23 +105,23 @@ test("attack call is executed by the engine and recorded", () => {
   // d20 = 11, 11 + 5 = 16 vs AC 15; d4 = 3, 3 + 3 = 6
   const args = { attackerId: "p1", weaponId: "dagger", targetId: "e1" }
   const r = executeTools([{ name: "attack", args }], state, fixed(0.5))
-  const rec = r.results[0]
+  const rec = r.results[0]!
   assert.ok(rec.isOk && rec.tool === "attack")
   assert.deepEqual(rec.args, args)
   assert.equal(rec.event.hasHit, true)
   assert.equal(rec.event.damage?.hpAfter, 1)
-  assert.equal(r.state.enemies[0].hp, 1)
+  assert.equal(r.state.enemies[0]!.hp, 1)
 })
 
 test("death_save call is executed by the engine and recorded", () => {
   // d20 = 11: a success
-  const down = { ...state, players: [{ ...state.players[0], hp: 0 }] }
+  const down = { ...state, players: [{ ...state.players[0]!, hp: 0 }] }
   const r = executeTools([{ name: "death_save", args: { characterId: "p1" } }], down, fixed(0.5))
-  const rec = r.results[0]
+  const rec = r.results[0]!
   assert.ok(rec.isOk && rec.tool === "death_save")
   assert.deepEqual(rec.args, { characterId: "p1" })
   assert.equal(rec.event.outcome, "success")
-  assert.equal(r.state.players[0].saveRollSuccesses, 1)
+  assert.equal(r.state.players[0]!.saveRollSuccesses, 1)
 })
 
 test("death_save refused by the engine returns a failed result", () => {
@@ -139,16 +139,16 @@ test("death_save is described to the model", () => {
 
 test("apply_heal call is executed by the engine and recorded", () => {
   // 1d4 = 3: from 0 HP to 3
-  const down = { ...state, players: [{ ...state.players[0], hp: 0, saveRollFails: 2 }] }
+  const down = { ...state, players: [{ ...state.players[0]!, hp: 0, saveRollFails: 2 }] }
   const args = { targetId: "p1", ...d4 }
   const r = executeTools([{ name: "apply_heal", args }], down, fixed(0.5))
-  const rec = r.results[0]
+  const rec = r.results[0]!
   assert.ok(rec.isOk && rec.tool === "apply_heal")
   assert.deepEqual(rec.args, args)
   assert.equal(rec.event.hpAfter, 3)
   assert.equal(rec.event.outcome, "regainedConsciousness")
-  assert.equal(r.state.players[0].hp, 3)
-  assert.equal(r.state.players[0].saveRollFails, 0)
+  assert.equal(r.state.players[0]!.hp, 3)
+  assert.equal(r.state.players[0]!.saveRollFails, 0)
 })
 
 test("apply_healing_potion call is executed by the engine and recorded", () => {
@@ -159,19 +159,19 @@ test("apply_healing_potion call is executed by the engine and recorded", () => {
     name: "Зелье лечения",
     healing: { diceCount: 1, diceSides: 4 as const, bonus: 0 },
   }
-  const player = state.players[0]
+  const player = state.players[0]!
   const wounded = {
     ...state,
     players: [{ ...player, hp: 2, inventory: [...player.inventory, potion] }],
   }
   const args = { userId: "p1", potionId: "potion", targetId: "p1" }
   const r = executeTools([{ name: "apply_healing_potion", args }], wounded, fixed(0.5))
-  const rec = r.results[0]
+  const rec = r.results[0]!
   assert.ok(rec.isOk && rec.tool === "apply_healing_potion")
   assert.deepEqual(rec.args, args)
   assert.equal(rec.event.potionName, "Зелье лечения")
-  assert.equal(r.state.players[0].hp, 5)
-  assert.deepEqual(r.state.players[0].inventory, player.inventory)
+  assert.equal(r.state.players[0]!.hp, 5)
+  assert.deepEqual(r.state.players[0]!.inventory, player.inventory)
 })
 
 test("apply_healing_potion refused by the engine returns a failed result", () => {
@@ -186,12 +186,12 @@ test("transfer_items call is executed by the engine and recorded with default ar
   // Арвен gives her dagger to the goblin; no coins in the call, the schema fills in 0
   const args = { sourceId: "p1", targetId: "e1", itemIds: ["dagger"] }
   const r = executeTools([{ name: "transfer_items", args }], state, fixed(0.5))
-  const rec = r.results[0]
+  const rec = r.results[0]!
   assert.ok(rec.isOk && rec.tool === "transfer_items")
   assert.deepEqual(rec.args, { ...args, moneyToTransfer: 0 })
   assert.deepEqual(rec.event.itemsTransferred, [{ id: "dagger", name: "Кинжал" }])
-  assert.deepEqual(r.state.players[0].inventory, [])
-  assert.deepEqual(r.state.enemies[0].inventory, state.players[0].inventory)
+  assert.deepEqual(r.state.players[0]!.inventory, [])
+  assert.deepEqual(r.state.enemies[0]!.inventory, state.players[0]!.inventory)
 })
 
 test("transfer_items refused by the engine returns a failed result", () => {
@@ -205,11 +205,11 @@ test("delete_items call is executed by the engine and recorded with default args
   // the dagger breaks; no coins in the call, the schema fills in 0
   const args = { targetId: "p1", itemIds: ["dagger"] }
   const r = executeTools([{ name: "delete_items", args }], state, fixed(0.5))
-  const rec = r.results[0]
+  const rec = r.results[0]!
   assert.ok(rec.isOk && rec.tool === "delete_items")
   assert.deepEqual(rec.args, { ...args, moneyToTake: 0 })
   assert.deepEqual(rec.event.deletedItems, [{ id: "dagger", name: "Кинжал" }])
-  assert.deepEqual(r.state.players[0].inventory, [])
+  assert.deepEqual(r.state.players[0]!.inventory, [])
 })
 
 test("delete_items refused by the engine returns a failed result", () => {
@@ -231,12 +231,12 @@ test("give_items call drops an id sent by the model, the engine assigns its own"
     state,
     fixed(0.5),
   )
-  const rec = r.results[0]
+  const rec = r.results[0]!
   assert.ok(rec.isOk && rec.tool === "give_items")
   assert.deepEqual(rec.event.itemsGiven, [{ id: "item-1", name: "Верёвка" }])
   assert.equal(rec.event.moneyGiven, 0)
   assert.deepEqual(
-    r.state.players[0].inventory.map((i) => i.id),
+    r.state.players[0]!.inventory.map((i) => i.id),
     ["dagger", "item-1"],
   )
   assert.equal(GameStateSchema.safeParse(r.state).success, true)
@@ -265,7 +265,7 @@ test("spawn_enemies call is executed by the engine and recorded with default arg
     skills: {},
   }
   const r = executeTools([{ name: "spawn_enemies", args: { enemies: [wolf] } }], state, fixed(0.5))
-  const rec = r.results[0]
+  const rec = r.results[0]!
   assert.ok(rec.isOk && rec.tool === "spawn_enemies")
   assert.deepEqual(rec.args, { enemies: [{ ...wolf, inventory: [] }] })
   assert.deepEqual(rec.event, {
@@ -292,7 +292,7 @@ test("spawn_enemies with numbers out of bounds returns a failed result", () => {
 test("change_location call is executed by the engine and recorded", () => {
   const args = { name: "Зал башни", description: "Пыльный зал, винтовая лестница наверх." }
   const r = executeTools([{ name: "change_location", args }], state, fixed(0.5))
-  const rec = r.results[0]
+  const rec = r.results[0]!
   assert.ok(rec.isOk && rec.tool === "change_location")
   assert.deepEqual(rec.args, args)
   assert.deepEqual(rec.event, {
@@ -365,7 +365,7 @@ test("start_combat call is executed by the engine and recorded", () => {
   // p1 11+3=14, e1 11+2=13
   const args = { participantIds: ["e1", "p1"] }
   const r = executeTools([{ name: "start_combat", args }], state, fixed(0.5))
-  const rec = r.results[0]
+  const rec = r.results[0]!
   assert.ok(rec.isOk && rec.tool === "start_combat")
   assert.deepEqual(rec.args, args)
   assert.deepEqual(
@@ -389,7 +389,7 @@ test("start_combat refused by the engine returns a failed result", () => {
 test("end_combat call is executed by the engine and recorded, extra args are dropped", () => {
   const fighting = { ...state, combat: { order: ["p1", "e1"], round: 2, activeCreatureId: "p1" } }
   const r = executeTools([{ name: "end_combat", args: { reason: "fled" } }], fighting, fixed(0.5))
-  const rec = r.results[0]
+  const rec = r.results[0]!
   assert.ok(rec.isOk && rec.tool === "end_combat")
   assert.deepEqual(rec.args, {})
   assert.deepEqual(rec.event, { lastRound: 2 })
@@ -420,7 +420,7 @@ test("start_combat then end_combat in one round of calls", () => {
 test("end_turn call is executed by the engine and recorded", () => {
   const fighting = { ...state, combat: { order: ["p1", "e1"], round: 1, activeCreatureId: "p1" } }
   const r = executeTools([{ name: "end_turn", args: { creatureId: "p1" } }], fighting, fixed(0.5))
-  const rec = r.results[0]
+  const rec = r.results[0]!
   assert.ok(rec.isOk && rec.tool === "end_turn")
   assert.deepEqual(rec.args, { creatureId: "p1" })
   assert.equal(rec.event.nextTurn?.nextCreatureId, "e1")
@@ -435,10 +435,10 @@ test("end_turn: rng reaches the automatic death save of a dying character", () =
     combat: { order: ["p1", "e1"], round: 1, activeCreatureId: "e1" },
   }
   const r = executeTools([{ name: "end_turn", args: { creatureId: "e1" } }], fighting, fixed(0.999))
-  const rec = r.results[0]
+  const rec = r.results[0]!
   assert.ok(rec.isOk && rec.tool === "end_turn")
   assert.equal(rec.event.saveEvents[0]?.roll, 20)
-  assert.equal(r.state.players[0].hp, 1)
+  assert.equal(r.state.players[0]!.hp, 1)
 })
 
 test("end_turn refused by the engine returns a failed result", () => {
@@ -458,7 +458,7 @@ test("a full round in one batch: the attacks pass the turns themselves", () => {
   // every d20 rolls 11: 11 + 5 = 16 vs AC 15 and 11 + 4 = 15 vs AC 14, both attacks hit
   const fighting = {
     ...state,
-    enemies: [{ ...state.enemies[0], inventory: [scimitar] }],
+    enemies: [{ ...state.enemies[0]!, inventory: [scimitar] }],
     combat: { order: ["p1", "e1"], round: 1, activeCreatureId: "p1" },
   }
   const r = executeTools(
@@ -471,8 +471,8 @@ test("a full round in one batch: the attacks pass the turns themselves", () => {
   )
   assert.ok(r.results.every((res) => res.isOk))
   assert.deepEqual(r.state.combat, { order: ["p1", "e1"], round: 2, activeCreatureId: "p1" })
-  assert.equal(r.state.enemies[0].hp, 1)
-  assert.equal(r.state.players[0].hp, 6)
+  assert.equal(r.state.enemies[0]!.hp, 1)
+  assert.equal(r.state.players[0]!.hp, 6)
 })
 
 test("end_turn after an attack is refused: the attack has already passed the turn", () => {
@@ -489,7 +489,7 @@ test("end_turn after an attack is refused: the attack has already passed the tur
   failureText(r.results[1], "end_turn")
   // the attack stays applied: a refused call does not undo the ones before it
   assert.equal(r.state.combat?.activeCreatureId, "e1")
-  assert.equal(r.state.enemies[0].hp, 1)
+  assert.equal(r.state.enemies[0]!.hp, 1)
 })
 
 test("attack out of turn in combat returns a failed result naming the active creature", () => {
@@ -500,7 +500,7 @@ test("attack out of turn in combat returns a failed result naming the active cre
     fixed(0.5),
   )
   assert.match(failureText(r.results[0], "attack"), /e1/)
-  assert.equal(r.state.enemies[0].hp, 7)
+  assert.equal(r.state.enemies[0]!.hp, 7)
 })
 
 test("combat tools are described to the model", () => {
@@ -514,14 +514,14 @@ test("combat tools are described to the model", () => {
 
 test("apply_heal refused by the engine returns a failed result", () => {
   // the goblin at 0 HP is dead
-  const deadGoblin = { ...state, enemies: [{ ...state.enemies[0], hp: 0 }] }
+  const deadGoblin = { ...state, enemies: [{ ...state.enemies[0]!, hp: 0 }] }
   const r = executeTools(
     [{ name: "apply_heal", args: { targetId: "e1", ...d4 } }],
     deadGoblin,
     fixed(0.5),
   )
   failureText(r.results[0], "apply_heal")
-  assert.equal(r.state.enemies[0].hp, 0)
+  assert.equal(r.state.enemies[0]!.hp, 0)
 })
 
 test("apply_heal is described to the model", () => {
@@ -552,7 +552,7 @@ test("rng is passed to the engine", () => {
     state,
     fixed(0.999),
   )
-  const rec = r.results[0]
+  const rec = r.results[0]!
   assert.ok(rec.isOk && rec.tool === "roll_check")
   assert.equal(rec.event.roll, 20)
   assert.equal(rec.event.total, 25)
@@ -568,11 +568,11 @@ test("each call sees the state produced by the previous one", () => {
     state,
     fixed(0.5),
   )
-  const second = r.results[1]
+  const second = r.results[1]!
   assert.ok(second.isOk && second.tool === "apply_damage")
   assert.equal(second.event.damage.hpBefore, 4)
   assert.equal(second.event.damage.hpAfter, 1)
-  assert.equal(r.state.enemies[0].hp, 1)
+  assert.equal(r.state.enemies[0]!.hp, 1)
 })
 
 test("rng is passed to the engine for damage", () => {
@@ -581,7 +581,7 @@ test("rng is passed to the engine for damage", () => {
     state,
     fixed(0),
   )
-  const rec = r.results[0]
+  const rec = r.results[0]!
   assert.ok(rec.isOk && rec.tool === "apply_damage")
   assert.deepEqual(rec.event.damage.rolls, [1])
   assert.equal(rec.event.damage.amount, 1)
@@ -591,12 +591,12 @@ test("damage tool schema shows the model the allowed dice", () => {
   const definition = toolDefinitions.find((t) => t.name === "apply_damage")
   assert.ok(definition)
   const properties = definition.argsSchema.properties as Record<string, { enum?: number[] }>
-  assert.deepEqual(properties.diceSides.enum, [4, 6, 8, 10, 12, 20])
+  assert.deepEqual(properties.diceSides!.enum, [4, 6, 8, 10, 12, 20])
 })
 
 test("input state is not mutated", () => {
   executeTools([{ name: "apply_damage", args: { targetId: "e1", ...d4 } }], state, fixed(0.5))
-  assert.equal(state.enemies[0].hp, 7)
+  assert.equal(state.enemies[0]!.hp, 7)
 })
 
 test("unknown tool name returns a failed result that mentions the name", () => {
@@ -653,7 +653,7 @@ test("calls after a failed one are skipped, every call still gets a result", () 
   assert.match(failureText(r.results[0], "apply_damage"), /ghost/)
   assert.match(failureText(r.results[1], "apply_damage"), /skipped/)
   assert.match(failureText(r.results[2], "roll_check"), /skipped/)
-  assert.equal(r.state.enemies[0].hp, 7)
+  assert.equal(r.state.enemies[0]!.hp, 7)
 })
 
 test("successful calls before a failure keep their effect on the state", () => {
@@ -666,11 +666,11 @@ test("successful calls before a failure keep their effect on the state", () => {
     state,
     fixed(0.5),
   )
-  assert.equal(r.results[0].isOk, true)
+  assert.equal(r.results[0]!.isOk, true)
   failureText(r.results[1], "apply_damage")
   assert.match(failureText(r.results[2], "apply_damage"), /skipped/)
-  assert.equal(r.state.enemies[0].hp, 4)
-  assert.equal(state.enemies[0].hp, 7)
+  assert.equal(r.state.enemies[0]!.hp, 4)
+  assert.equal(state.enemies[0]!.hp, 7)
 })
 
 test("after a failed attack the next end_turn does not pass the turn", () => {
@@ -713,14 +713,14 @@ test("an invalid args failure also skips the rest", () => {
   )
   failureText(r.results[0], "attack")
   assert.match(failureText(r.results[1], "apply_damage"), /skipped/)
-  assert.equal(r.state.enemies[0].hp, 7)
+  assert.equal(r.state.enemies[0]!.hp, 7)
 })
 
 test("the model can fix its mistake in the next round: end_turn, then attack", () => {
   // the goblin's turn; the model first attacks for the player, then passes the turn correctly
   const fighting = {
     ...state,
-    enemies: [{ ...state.enemies[0], inventory: [scimitar] }],
+    enemies: [{ ...state.enemies[0]!, inventory: [scimitar] }],
     combat: { order: ["e1", "p1"], round: 1, activeCreatureId: "e1" },
   }
   const wrong = executeTools(
@@ -739,7 +739,7 @@ test("the model can fix its mistake in the next round: end_turn, then attack", (
     fixed(0.5),
   )
   assert.ok(fixedBatch.results.every((res) => res.isOk))
-  assert.equal(fixedBatch.state.enemies[0].hp, 1)
+  assert.equal(fixedBatch.state.enemies[0]!.hp, 1)
 })
 
 // ---------- Master.handleMessage ----------
@@ -822,10 +822,10 @@ test("handleMessage: plain text reply is returned and the action is committed", 
   assert.equal(reply, "Тишина.")
   assert.equal(log.started, 1)
   assert.equal(log.committed.length, 1)
-  assert.deepEqual(log.committed[0], state)
+  assert.deepEqual(log.committed[0]!, state)
   assert.equal(log.cancelled, 0)
   assert.equal(calls.length, 1)
-  assert.deepEqual(calls[0].messages, [{ messageType: "player_text", text: "Осматриваюсь" }])
+  assert.deepEqual(calls[0]!.messages, [{ messageType: "player_text", text: "Осматриваюсь" }])
 })
 
 test("handleMessage: model is offered every tool", async () => {
@@ -833,7 +833,7 @@ test("handleMessage: model is offered every tool", async () => {
   const { model, calls } = fakeModel([say("ok")])
   await new Master(store, ROOM, model, fixed(0.5)).handleMessage("hi")
 
-  const tools = calls[0].tools
+  const tools = calls[0]!.tools
   assert.deepEqual(tools.map((t) => t.name).sort(), [
     "apply_damage",
     "apply_heal",
@@ -869,7 +869,7 @@ test("handleMessage: system instruction contains the master role and the room st
   const { model, calls } = fakeModel([say("ok")])
   await new Master(store, ROOM, model, fixed(0.5)).handleMessage("hi")
 
-  const instruction = calls[0].systemInstruction
+  const instruction = calls[0]!.systemInstruction
   assert.ok(
     !instruction.includes("[object Object]"),
     "an object was concatenated into the instruction",
@@ -887,10 +887,10 @@ test("handleMessage: each round's system instruction shows the current draft", a
   const { model, calls } = fakeModel([damage("e1"), say("ok")])
   await new Master(store, ROOM, model, fixed(0.5)).handleMessage("Бью гоблина")
 
-  const first = stateFromInstruction(calls[0].systemInstruction) as GameState
-  const second = stateFromInstruction(calls[1].systemInstruction) as GameState
-  assert.equal(first.enemies[0].hp, 7)
-  assert.equal(second.enemies[0].hp, 4)
+  const first = stateFromInstruction(calls[0]!.systemInstruction) as GameState
+  const second = stateFromInstruction(calls[1]!.systemInstruction) as GameState
+  assert.equal(first.enemies[0]!.hp, 7)
+  assert.equal(second.enemies[0]!.hp, 4)
 })
 
 test("handleMessage: system instruction is not stored in history", async () => {
@@ -900,7 +900,7 @@ test("handleMessage: system instruction is not stored in history", async () => {
   await master.handleMessage("Раз")
   await master.handleMessage("Два")
 
-  const serialized = JSON.stringify(calls[1].messages)
+  const serialized = JSON.stringify(calls[1]!.messages)
   assert.ok(!serialized.includes(modelDefinition.modelInstruction))
   assert.ok(!serialized.includes("Подножие башни"))
 })
@@ -914,7 +914,7 @@ test("handleMessage: tool calls are applied and the final state is committed", a
 
   assert.equal(reply, "Гоблин ранен.")
   assert.equal(log.committed.length, 1)
-  assert.equal(log.committed[0].enemies[0].hp, 4)
+  assert.equal(log.committed[0]!.enemies[0]!.hp, 4)
   assert.equal(log.cancelled, 0)
 })
 
@@ -924,16 +924,16 @@ test("handleMessage: model sees its tool calls and their results in the next rou
   await new Master(store, ROOM, model, fixed(0.5)).handleMessage("Бью гоблина")
 
   assert.equal(calls.length, 2)
-  const msgs = calls[1].messages
+  const msgs = calls[1]!.messages
   assert.deepEqual(
     msgs.map((m) => m.messageType),
     ["player_text", "tool_calls", "tool_results"],
   )
-  assert.deepEqual(msgs[1], damage("e1"))
-  const results = msgs[2]
+  assert.deepEqual(msgs[1]!, damage("e1"))
+  const results = msgs[2]!
   assert.ok(results.messageType === "tool_results")
   assert.equal(results.results.length, 1)
-  const rec = results.results[0]
+  const rec = results.results[0]!
   assert.ok(rec.isOk && rec.tool === "apply_damage")
   assert.equal(rec.event.damage.hpBefore, 7)
   assert.equal(rec.event.damage.hpAfter, 4)
@@ -947,7 +947,7 @@ test("handleMessage: several tool rounds share one draft", async () => {
   assert.equal(calls.length, 3)
   assert.equal(log.started, 1)
   assert.equal(log.committed.length, 1)
-  assert.equal(log.committed[0].enemies[0].hp, 1)
+  assert.equal(log.committed[0]!.enemies[0]!.hp, 1)
 })
 
 test("handleMessage: rng from the constructor reaches the engine", async () => {
@@ -961,9 +961,9 @@ test("handleMessage: rng from the constructor reaches the engine", async () => {
   ])
   await new Master(store, ROOM, model, fixed(0.999)).handleMessage("Крадусь")
 
-  const results = calls[1].messages[2]
+  const results = calls[1]!.messages[2]!
   assert.ok(results.messageType === "tool_results")
-  const rec = results.results[0]
+  const rec = results.results[0]!
   assert.ok(rec.isOk && rec.tool === "roll_check")
   assert.equal(rec.event.roll, 20)
 })
@@ -976,13 +976,13 @@ test("handleMessage: history persists between messages, including the model's re
   await master.handleMessage("Бью")
   await master.handleMessage("Что дальше?")
 
-  const msgs = calls[2].messages
+  const msgs = calls[2]!.messages
   assert.deepEqual(
     msgs.map((m) => m.messageType),
     ["player_text", "tool_calls", "tool_results", "model_text", "player_text"],
   )
-  assert.deepEqual(msgs[3], say("Ранен."))
-  assert.deepEqual(msgs[4], { messageType: "player_text", text: "Что дальше?" })
+  assert.deepEqual(msgs[3]!, say("Ранен."))
+  assert.deepEqual(msgs[4]!, { messageType: "player_text", text: "Что дальше?" })
 })
 
 test("handleMessage: engine refusal goes back to the model, the action is not cancelled", async () => {
@@ -995,9 +995,9 @@ test("handleMessage: engine refusal goes back to the model, the action is not ca
   assert.equal(reply, "Призрака здесь нет.")
   assert.equal(log.cancelled, 0)
   assert.equal(log.committed.length, 1)
-  assert.deepEqual(log.committed[0], state)
+  assert.deepEqual(log.committed[0]!, state)
 
-  const results = calls[1].messages[2]
+  const results = calls[1]!.messages[2]!
   assert.ok(results.messageType === "tool_results")
   assert.match(failureText(results.results[0], "apply_damage"), /ghost/)
 })
@@ -1010,7 +1010,7 @@ test("handleMessage: the model fixes a refused call in the next round", async ()
   await master.handleMessage("Бью")
 
   assert.equal(log.committed.length, 1)
-  assert.equal(log.committed[0].enemies[0].hp, 4)
+  assert.equal(log.committed[0]!.enemies[0]!.hp, 4)
 })
 
 test("handleMessage: a refused call stays in history for the next messages", async () => {
@@ -1021,12 +1021,12 @@ test("handleMessage: a refused call stays in history for the next messages", asy
   await master.handleMessage("Бью призрака")
   await master.handleMessage("Ещё раз")
 
-  const msgs = calls[2].messages
+  const msgs = calls[2]!.messages
   assert.deepEqual(
     msgs.map((m) => m.messageType),
     ["player_text", "tool_calls", "tool_results", "model_text", "player_text"],
   )
-  const results = msgs[2]
+  const results = msgs[2]!
   assert.ok(results.messageType === "tool_results")
   failureText(results.results[0], "apply_damage")
 })
@@ -1065,7 +1065,7 @@ test("handleMessage: failed action leaves no trace in history", async () => {
   await assert.rejects(master.handleMessage("Бью всех"))
   await master.handleMessage("Ещё раз")
 
-  assert.deepEqual(calls[3].messages, [
+  assert.deepEqual(calls[3]!.messages, [
     { messageType: "player_text", text: "Вхожу" },
     say("Добро пожаловать."),
     { messageType: "player_text", text: "Ещё раз" },
@@ -1120,7 +1120,7 @@ test("handleMessage: tools and the final text fit exactly into the limit", async
   const master = new Master(store, ROOM, model, fixed(0.5), 3)
 
   assert.equal(await master.handleMessage("Бью дважды"), "ok")
-  assert.equal(log.committed[0].enemies[0].hp, 1)
+  assert.equal(log.committed[0]!.enemies[0]!.hp, 1)
 })
 
 test("handleMessage: failed start does not call the model or cancel", async () => {
@@ -1247,7 +1247,7 @@ test("handleMessage: older actions reach the model compacted, the last ones in f
   await master.handleMessage("three")
 
   // third message: action one compacted, action two (the last finished one) in full
-  assert.deepEqual(types(calls[4].messages), [
+  assert.deepEqual(types(calls[4]!.messages), [
     "player_text",
     "model_text",
     "player_text",
@@ -1256,7 +1256,7 @@ test("handleMessage: older actions reach the model compacted, the last ones in f
     "model_text",
     "player_text",
   ])
-  assert.deepEqual(calls[4].messages[1], say("first"))
+  assert.deepEqual(calls[4]!.messages[1]!, say("first"))
 })
 
 test("handleMessage: the current action is not compacted between its rounds", async () => {
@@ -1274,7 +1274,7 @@ test("handleMessage: the current action is not compacted between its rounds", as
   await master.handleMessage("two")
 
   // last round of the second message: action one in full, both rounds of the current one
-  assert.deepEqual(types(calls[4].messages), [
+  assert.deepEqual(types(calls[4]!.messages), [
     "player_text",
     "tool_calls",
     "tool_results",
@@ -1302,7 +1302,7 @@ test("handleMessage: a failed action does not compact the history", async () => 
   await assert.rejects(master.handleMessage("two"))
   await master.handleMessage("three")
 
-  assert.deepEqual(types(calls[4].messages), [
+  assert.deepEqual(types(calls[4]!.messages), [
     "player_text",
     "tool_calls",
     "tool_results",
@@ -1368,7 +1368,7 @@ test("splitHistoryForSummary: a threshold of one summarizes the single old actio
 test("splitHistoryForSummary: the kept part starts with the player text of its first action", () => {
   const history = [...compacted("a"), ...compacted("b"), ...action("c")]
   const out = splitHistoryForSummary(history, 1, 2)
-  assert.deepEqual(out.messagesToKeep[0], player("c"))
+  assert.deepEqual(out.messagesToKeep[0]!, player("c"))
   // nothing is lost or duplicated
   assert.deepEqual([...out.messagesToSummarize, ...out.messagesToKeep], history)
 })
@@ -1414,13 +1414,13 @@ test("handleMessage: old actions are folded into the summary at the threshold", 
   await master.handleMessage("two")
   // below the threshold: no summary call yet, no summary in the instruction
   assert.equal(calls.length, 2)
-  assert.doesNotMatch(calls[1].systemInstruction, /Story so far/)
+  assert.doesNotMatch(calls[1]!.systemInstruction, /Story so far/)
 
   const reply = await master.handleMessage("three")
   assert.equal(reply, "third")
 
   // the summary call: only the old actions, no tools, the summary instruction, no game state
-  const summaryCall = calls[3]
+  const summaryCall = calls[3]!
   assert.deepEqual(summaryCall.messages, [
     player("one"),
     say("first"),
@@ -1433,12 +1433,12 @@ test("handleMessage: old actions are folded into the summary at the threshold", 
 
   // the next action sees the summary instead of the folded actions
   await master.handleMessage("four")
-  assert.deepEqual(calls[4].messages, [player("three"), say("third"), player("four")])
-  assert.match(calls[4].systemInstruction, /Story so far: SUMMARY-1/)
+  assert.deepEqual(calls[4]!.messages, [player("three"), say("third"), player("four")])
+  assert.match(calls[4]!.systemInstruction, /Story so far: SUMMARY-1/)
   // the summary comes before the game state
   assert.ok(
-    calls[4].systemInstruction.indexOf("SUMMARY-1") <
-      calls[4].systemInstruction.indexOf("Current game state"),
+    calls[4]!.systemInstruction.indexOf("SUMMARY-1") <
+      calls[4]!.systemInstruction.indexOf("Current game state"),
   )
 })
 
@@ -1461,11 +1461,11 @@ test("handleMessage: the summary is cumulative, the old one goes into the next s
   await master.handleMessage("four")
 
   // second summary call: only action two, with the previous summary
-  assert.deepEqual(calls[4].messages, [player("two"), say("second")])
-  assert.match(calls[4].systemInstruction, /SUMMARY-1/)
+  assert.deepEqual(calls[4]!.messages, [player("two"), say("second")])
+  assert.match(calls[4]!.systemInstruction, /SUMMARY-1/)
   // the master sees only the newest summary
-  assert.match(calls[5].systemInstruction, /Story so far: SUMMARY-2/)
-  assert.doesNotMatch(calls[5].systemInstruction, /SUMMARY-1/)
+  assert.match(calls[5]!.systemInstruction, /Story so far: SUMMARY-2/)
+  assert.doesNotMatch(calls[5]!.systemInstruction, /SUMMARY-1/)
 })
 
 test("handleMessage: a failed summary does not fail the action and keeps the history", async (t) => {
@@ -1491,15 +1491,15 @@ test("handleMessage: a failed summary does not fail the action and keeps the his
 
   // the next action still sees action one, and the summary is tried again with both old actions
   await master.handleMessage("three")
-  assert.deepEqual(calls[3].messages, [
+  assert.deepEqual(calls[3]!.messages, [
     player("one"),
     say("first"),
     player("two"),
     say("second"),
     player("three"),
   ])
-  assert.doesNotMatch(calls[3].systemInstruction, /Story so far/)
-  assert.deepEqual(calls[4].messages, [player("one"), say("first"), player("two"), say("second")])
+  assert.doesNotMatch(calls[3]!.systemInstruction, /Story so far/)
+  assert.deepEqual(calls[4]!.messages, [player("one"), say("first"), player("two"), say("second")])
 })
 
 test("handleMessage: tool calls instead of a summary count as a failure and run nothing", async (t) => {
@@ -1517,6 +1517,6 @@ test("handleMessage: tool calls instead of a summary count as a failure and run 
   assert.equal(log.committed.length, 2)
 
   await master.handleMessage("three")
-  assert.doesNotMatch(calls[3].systemInstruction, /Story so far/)
-  assert.deepEqual(calls[3].messages.slice(0, 2), [player("one"), say("first")])
+  assert.doesNotMatch(calls[3]!.systemInstruction, /Story so far/)
+  assert.deepEqual(calls[3]!.messages.slice(0, 2), [player("one"), say("first")])
 })

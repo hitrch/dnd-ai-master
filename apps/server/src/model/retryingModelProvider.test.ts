@@ -17,7 +17,7 @@ function scriptedProvider(steps: Step[]) {
   const provider: ModelProvider = {
     async generate(...args) {
       calls.push(args)
-      const step = steps[calls.length - 1]
+      const step = steps[calls.length - 1]!
       if (step === undefined) throw new Error("Unexpected extra call")
       if (step instanceof Error) throw step
       return step

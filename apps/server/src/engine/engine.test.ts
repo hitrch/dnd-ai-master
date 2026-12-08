@@ -113,7 +113,7 @@ test("unknown character returns an error", () => {
 })
 
 test("check by a character at 0 HP returns an error and rolls nothing", () => {
-  const down = { ...state, players: [{ ...state.players[0], hp: 0 }] }
+  const down = { ...state, players: [{ ...state.players[0]!, hp: 0 }] }
   const r = rollCheck(down, { characterId: "p1", skill: "stealth", dc: 10 }, () => {
     throw new Error("rng must not be called")
   })
@@ -124,7 +124,7 @@ test("check by a character at 0 HP returns an error and rolls nothing", () => {
 function sequence(...values: number[]) {
   let calls = 0
   const rng = () => {
-    const value = values[calls]
+    const value = values[calls]!
     calls++
     assert.notEqual(value, undefined, "rng was called more times than expected")
     return value
@@ -138,8 +138,8 @@ test("damage reduces HP and does not mutate the original state", () => {
   assert.ok(r.isOk)
   assert.equal(r.event.damage.hpBefore, 12)
   assert.equal(r.event.damage.hpAfter, 8)
-  assert.equal(r.state.players[0].hp, 8)
-  assert.equal(state.players[0].hp, 12)
+  assert.equal(r.state.players[0]!.hp, 8)
+  assert.equal(state.players[0]!.hp, 12)
 })
 
 test("damage: amount is the sum of rolls and bonus", () => {
@@ -253,7 +253,7 @@ const daggerAtGoblin = { attackerId: "p1", weaponId: "dagger", targetId: "e1" }
 
 // The sample state with some fields of the goblin replaced
 function withGoblin(patch: Partial<GameState["enemies"][number]>): GameState {
-  return { ...state, enemies: [{ ...state.enemies[0], ...patch }] }
+  return { ...state, enemies: [{ ...state.enemies[0]!, ...patch }] }
 }
 
 test("attack: hit fills the event and deals weapon damage", () => {
@@ -290,14 +290,14 @@ test("attack: hit fills the event and deals weapon damage", () => {
     hpAfter: 1,
     outcome: "alive",
   })
-  assert.equal(r.state.enemies[0].hp, 1)
+  assert.equal(r.state.enemies[0]!.hp, 1)
 })
 
 test("attack: does not mutate the original state", () => {
   const { rng } = sequence(0.5, 0.5)
   const r = attack(state, daggerAtGoblin, rng)
   assert.ok(r.isOk)
-  assert.equal(state.enemies[0].hp, 7)
+  assert.equal(state.enemies[0]!.hp, 7)
 })
 
 test("attack: total equal to AC hits", () => {
@@ -375,7 +375,7 @@ test("attack: an enemy can attack a player", () => {
   assert.equal(r.event.hasHit, true)
   assert.ok(r.event.damage)
   assert.equal(r.event.damage.amount, 6)
-  assert.equal(r.state.players[0].hp, 6)
+  assert.equal(r.state.players[0]!.hp, 6)
 })
 
 test("attack: refusals return an error and roll nothing", () => {
@@ -410,7 +410,7 @@ type Player = GameState["players"][number]
 
 // The sample state with the player down at 0 HP and some fields replaced
 function withDownPlayer(patch: Partial<Player> = {}): GameState {
-  return { ...state, players: [{ ...state.players[0], hp: 0, ...patch }] }
+  return { ...state, players: [{ ...state.players[0]!, hp: 0, ...patch }] }
 }
 
 const saveP1 = { characterId: "p1" }
@@ -427,9 +427,9 @@ test("death save: 10 is a success and fills the event", () => {
     failures: 0,
     outcome: "success",
   })
-  assert.equal(r.state.players[0].saveRollSuccesses, 1)
-  assert.equal(r.state.players[0].saveRollFails, 0)
-  assert.equal(r.state.players[0].hp, 0)
+  assert.equal(r.state.players[0]!.saveRollSuccesses, 1)
+  assert.equal(r.state.players[0]!.saveRollFails, 0)
+  assert.equal(r.state.players[0]!.hp, 0)
   assert.equal(calls(), 1)
 })
 
@@ -440,7 +440,7 @@ test("death save: 9 is a failure", () => {
   assert.equal(r.event.outcome, "failure")
   assert.equal(r.event.failures, 1)
   assert.equal(r.event.successes, 0)
-  assert.equal(r.state.players[0].saveRollFails, 1)
+  assert.equal(r.state.players[0]!.saveRollFails, 1)
 })
 
 test("death save: 2 is a single failure", () => {
@@ -456,7 +456,7 @@ test("death save: natural 1 counts as two failures", () => {
   assert.equal(r.event.roll, 1)
   assert.equal(r.event.outcome, "failure")
   assert.equal(r.event.failures, 2)
-  assert.equal(r.state.players[0].saveRollFails, 2)
+  assert.equal(r.state.players[0]!.saveRollFails, 2)
 })
 
 test("death save: third failure is death and keeps the counters", () => {
@@ -469,8 +469,8 @@ test("death save: third failure is death and keeps the counters", () => {
   assert.equal(r.event.outcome, "dead")
   assert.equal(r.event.failures, 3)
   assert.equal(r.event.successes, 1)
-  assert.equal(r.state.players[0].saveRollFails, 3)
-  assert.equal(r.state.players[0].isStabilizedAfterSave, false)
+  assert.equal(r.state.players[0]!.saveRollFails, 3)
+  assert.equal(r.state.players[0]!.isStabilizedAfterSave, false)
 })
 
 test("death save: natural 1 with two failures is death, failures do not go above 3", () => {
@@ -478,7 +478,7 @@ test("death save: natural 1 with two failures is death, failures do not go above
   assert.ok(r.isOk)
   assert.equal(r.event.outcome, "dead")
   assert.equal(r.event.failures, 3)
-  assert.equal(r.state.players[0].saveRollFails, 3)
+  assert.equal(r.state.players[0]!.saveRollFails, 3)
 })
 
 test("death save: a dead character cannot roll again", () => {
@@ -499,7 +499,7 @@ test("death save: third success makes the character stable and resets the counte
   assert.equal(r.event.outcome, "stable")
   assert.equal(r.event.successes, 0)
   assert.equal(r.event.failures, 0)
-  const player = r.state.players[0]
+  const player = r.state.players[0]!
   assert.equal(player.isStabilizedAfterSave, true)
   assert.equal(player.saveRollSuccesses, 0)
   assert.equal(player.saveRollFails, 0)
@@ -525,7 +525,7 @@ test("death save: natural 20 regains consciousness with 1 HP and resets the coun
   assert.equal(r.event.outcome, "regainedConsciousness")
   assert.equal(r.event.successes, 0)
   assert.equal(r.event.failures, 0)
-  const player = r.state.players[0]
+  const player = r.state.players[0]!
   assert.equal(player.hp, 1)
   assert.equal(player.saveRollSuccesses, 0)
   assert.equal(player.saveRollFails, 0)
@@ -533,8 +533,8 @@ test("death save: natural 20 regains consciousness with 1 HP and resets the coun
 })
 
 test("death save: replaces the character in place and keeps the others", () => {
-  const other: Player = { ...state.players[0], id: "p2", name: "Борин" }
-  const twoPlayers: GameState = { ...state, players: [{ ...state.players[0], hp: 0 }, other] }
+  const other: Player = { ...state.players[0]!, id: "p2", name: "Борин" }
+  const twoPlayers: GameState = { ...state, players: [{ ...state.players[0]!, hp: 0 }, other] }
   const r = deathSave(twoPlayers, saveP1, fixed(0.5))
   assert.ok(r.isOk)
   assert.equal(r.state.players.length, 2)
@@ -542,8 +542,8 @@ test("death save: replaces the character in place and keeps the others", () => {
     r.state.players.map((p) => p.id),
     ["p1", "p2"],
   )
-  assert.equal(r.state.players[0].saveRollSuccesses, 1)
-  assert.equal(r.state.players[1], other)
+  assert.equal(r.state.players[0]!.saveRollSuccesses, 1)
+  assert.equal(r.state.players[1]!, other)
   assert.equal(r.state.enemies, twoPlayers.enemies)
 })
 
@@ -551,8 +551,8 @@ test("death save: does not mutate the original state", () => {
   const down = withDownPlayer()
   const r = deathSave(down, saveP1, fixed(0.5))
   assert.ok(r.isOk)
-  assert.equal(down.players[0].saveRollSuccesses, 0)
-  assert.equal(down.players[0].hp, 0)
+  assert.equal(down.players[0]!.saveRollSuccesses, 0)
+  assert.equal(down.players[0]!.hp, 0)
 })
 
 test("death save: refusals return an error and roll nothing", () => {
@@ -577,7 +577,7 @@ test("death save: refusals return an error and roll nothing", () => {
 
 // The sample state with some fields of the player replaced (HP stays 12 unless patched)
 function withPlayer(patch: Partial<Player>): GameState {
-  return { ...state, players: [{ ...state.players[0], ...patch }] }
+  return { ...state, players: [{ ...state.players[0]!, ...patch }] }
 }
 
 const scimitarAtP1 = { attackerId: "e1", weaponId: "scimitar", targetId: "p1" }
@@ -587,7 +587,7 @@ test("player damage: surviving player is alive and keeps the counters", () => {
   assert.ok(r.isOk)
   assert.equal(r.event.damage.hpAfter, 9)
   assert.equal(r.event.damage.outcome, "alive")
-  assert.equal(r.state.players[0].saveRollFails, 0)
+  assert.equal(r.state.players[0]!.saveRollFails, 0)
 })
 
 test("player damage: dropping to 0 is down, death saves start from zero", () => {
@@ -606,7 +606,7 @@ test("player damage: dropping to 0 is down, death saves start from zero", () => 
   assert.ok(r.isOk)
   assert.equal(r.event.damage.hpAfter, 0)
   assert.equal(r.event.damage.outcome, "down")
-  const player = r.state.players[0]
+  const player = r.state.players[0]!
   assert.equal(player.hp, 0)
   assert.equal(player.saveRollFails, 0)
   assert.equal(player.saveRollSuccesses, 0)
@@ -634,7 +634,7 @@ test("player damage: damage at 0 HP is one failure and keeps the successes", () 
   assert.equal(r.event.damage.hpBefore, 0)
   assert.equal(r.event.damage.hpAfter, 0)
   assert.equal(r.event.damage.outcome, "down")
-  const player = r.state.players[0]
+  const player = r.state.players[0]!
   assert.equal(player.hp, 0)
   assert.equal(player.saveRollFails, 1)
   assert.equal(player.saveRollSuccesses, 2)
@@ -648,7 +648,7 @@ test("player damage: a down player can be attacked, a hit is one failure", () =>
   assert.equal(r.event.hasHit, true)
   assert.ok(r.event.damage)
   assert.equal(r.event.damage.outcome, "down")
-  assert.equal(r.state.players[0].saveRollFails, 1)
+  assert.equal(r.state.players[0]!.saveRollFails, 1)
 })
 
 test("player damage: a critical hit at 0 HP is two failures", () => {
@@ -659,7 +659,7 @@ test("player damage: a critical hit at 0 HP is two failures", () => {
   assert.equal(r.event.isCritical, true)
   assert.ok(r.event.damage)
   assert.equal(r.event.damage.outcome, "down")
-  assert.equal(r.state.players[0].saveRollFails, 2)
+  assert.equal(r.state.players[0]!.saveRollFails, 2)
   assert.equal(calls(), 3)
 })
 
@@ -671,7 +671,7 @@ test("player damage: third failure from damage is death", () => {
   )
   assert.ok(r.isOk)
   assert.equal(r.event.damage.outcome, "dead")
-  assert.equal(r.state.players[0].saveRollFails, 3)
+  assert.equal(r.state.players[0]!.saveRollFails, 3)
 })
 
 test("player damage: failures from a critical hit do not go above 3", () => {
@@ -680,7 +680,7 @@ test("player damage: failures from a critical hit do not go above 3", () => {
   assert.ok(r.isOk)
   assert.ok(r.event.damage)
   assert.equal(r.event.damage.outcome, "dead")
-  assert.equal(r.state.players[0].saveRollFails, 3)
+  assert.equal(r.state.players[0]!.saveRollFails, 3)
 })
 
 test("player damage: damage to a stable player removes stability and is a failure", () => {
@@ -691,8 +691,8 @@ test("player damage: damage to a stable player removes stability and is a failur
   )
   assert.ok(r.isOk)
   assert.equal(r.event.damage.outcome, "down")
-  assert.equal(r.state.players[0].isStabilizedAfterSave, false)
-  assert.equal(r.state.players[0].saveRollFails, 1)
+  assert.equal(r.state.players[0]!.isStabilizedAfterSave, false)
+  assert.equal(r.state.players[0]!.saveRollFails, 1)
   // death saves resume
   const save = deathSave(r.state, saveP1, fixed(0.5))
   assert.ok(save.isOk)
@@ -709,8 +709,8 @@ test("player damage: leftover damage equal to maxHp is instant death", () => {
   assert.equal(r.event.damage.amount, 17)
   assert.equal(r.event.damage.hpAfter, 0)
   assert.equal(r.event.damage.outcome, "dead")
-  assert.equal(r.state.players[0].hp, 0)
-  assert.equal(r.state.players[0].saveRollFails, 3)
+  assert.equal(r.state.players[0]!.hp, 0)
+  assert.equal(r.state.players[0]!.saveRollFails, 3)
   const save = deathSave(r.state, saveP1, fixed(0.5))
   assert.equal(save.isOk, false)
 })
@@ -725,7 +725,7 @@ test("player damage: leftover damage one below maxHp is only down", () => {
   assert.ok(r.isOk)
   assert.equal(r.event.damage.amount, 16)
   assert.equal(r.event.damage.outcome, "down")
-  assert.equal(r.state.players[0].saveRollFails, 0)
+  assert.equal(r.state.players[0]!.saveRollFails, 0)
 })
 
 test("player damage: at 0 HP, damage equal to maxHp is instant death", () => {
@@ -738,7 +738,7 @@ test("player damage: at 0 HP, damage equal to maxHp is instant death", () => {
   assert.ok(r.isOk)
   assert.equal(r.event.damage.amount, 12)
   assert.equal(r.event.damage.outcome, "dead")
-  assert.equal(r.state.players[0].saveRollFails, 3)
+  assert.equal(r.state.players[0]!.saveRollFails, 3)
 })
 
 test("player damage: at 0 HP, damage one below maxHp is a single failure", () => {
@@ -751,14 +751,14 @@ test("player damage: at 0 HP, damage one below maxHp is a single failure", () =>
   assert.ok(r.isOk)
   assert.equal(r.event.damage.amount, 11)
   assert.equal(r.event.damage.outcome, "down")
-  assert.equal(r.state.players[0].saveRollFails, 1)
+  assert.equal(r.state.players[0]!.saveRollFails, 1)
 })
 
 test("player damage: does not mutate the original state and keeps the enemies", () => {
   const down = withDownPlayer()
   const r = applyDamage(down, { targetId: "p1", diceCount: 1, diceSides: 4, bonus: 0 }, fixed(0))
   assert.ok(r.isOk)
-  assert.equal(down.players[0].saveRollFails, 0)
+  assert.equal(down.players[0]!.saveRollFails, 0)
   assert.equal(r.state.enemies, down.enemies)
 })
 
@@ -799,8 +799,8 @@ test("heal: raises HP, fills the event and does not mutate the original state", 
     hpAfter: 11,
     outcome: "healed",
   })
-  assert.equal(r.state.players[0].hp, 11)
-  assert.equal(wounded.players[0].hp, 4)
+  assert.equal(r.state.players[0]!.hp, 11)
+  assert.equal(wounded.players[0]!.hp, 4)
 })
 
 test("heal: HP never exceeds max HP, amount is still the full roll", () => {
@@ -813,7 +813,7 @@ test("heal: HP never exceeds max HP, amount is still the full roll", () => {
   assert.ok(r.isOk)
   assert.equal(r.event.amount, 10)
   assert.equal(r.event.hpAfter, 12)
-  assert.equal(r.state.players[0].hp, 12)
+  assert.equal(r.state.players[0]!.hp, 12)
 })
 
 test("heal: rng is called exactly once per die, no crits", () => {
@@ -840,7 +840,7 @@ test("heal: character at 0 HP regains consciousness and the death save counters 
   assert.equal(r.event.hpBefore, 0)
   assert.equal(r.event.hpAfter, 1)
   assert.equal(r.event.outcome, "regainedConsciousness")
-  const p = r.state.players[0]
+  const p = r.state.players[0]!
   assert.equal(p.hp, 1)
   assert.equal(p.saveRollFails, 0)
   assert.equal(p.saveRollSuccesses, 0)
@@ -855,8 +855,8 @@ test("heal: stable character regains consciousness and is no longer stable", () 
   )
   assert.ok(r.isOk)
   assert.equal(r.event.outcome, "regainedConsciousness")
-  assert.equal(r.state.players[0].hp, 3)
-  assert.equal(r.state.players[0].isStabilizedAfterSave, false)
+  assert.equal(r.state.players[0]!.hp, 3)
+  assert.equal(r.state.players[0]!.isStabilizedAfterSave, false)
 })
 
 test("heal: healed character can act again", () => {
@@ -879,7 +879,7 @@ test("heal: enemies can be healed, players stay untouched", () => {
   assert.ok(r.isOk)
   assert.equal(r.event.hpAfter, 5)
   assert.equal(r.event.outcome, "healed")
-  assert.equal(r.state.enemies[0].hp, 5)
+  assert.equal(r.state.enemies[0]!.hp, 5)
   assert.deepEqual(r.state.players, state.players)
 })
 
@@ -923,7 +923,7 @@ test("weapon schema: damage dice use the same limits", () => {
   const make = (damage: unknown) =>
     GameStateSchema.safeParse({
       ...state,
-      players: [{ ...state.players[0], inventory: [{ ...weapon, damage }] }],
+      players: [{ ...state.players[0]!, inventory: [{ ...weapon, damage }] }],
     }).success
   assert.equal(make({ diceCount: 1, diceSides: 6, bonus: 0 }), true)
   assert.equal(make({ diceCount: 11, diceSides: 6, bonus: 0 }), false)
@@ -932,9 +932,9 @@ test("weapon schema: damage dice use the same limits", () => {
 })
 
 test("inventory schema: known kinds only, money is a non-negative integer", () => {
-  const potion = state.players[0].inventory[1]
+  const potion = state.players[0]!.inventory[1]!
   const withPlayer = (patch: Record<string, unknown>) =>
-    GameStateSchema.safeParse({ ...state, players: [{ ...state.players[0], ...patch }] }).success
+    GameStateSchema.safeParse({ ...state, players: [{ ...state.players[0]!, ...patch }] }).success
 
   assert.equal(withPlayer({ inventory: [] }), true)
   assert.equal(withPlayer({ inventory: [{ ...potion, kind: "scroll" }] }), false)
@@ -943,7 +943,7 @@ test("inventory schema: known kinds only, money is a non-negative integer", () =
   assert.equal(withPlayer({ money: 0 }), true)
   assert.equal(withPlayer({ money: -1 }), false)
   assert.equal(withPlayer({ money: 1.5 }), false)
-  const { money: _, ...withoutMoney } = state.players[0]
+  const { money: _, ...withoutMoney } = state.players[0]!
   assert.equal(GameStateSchema.safeParse({ ...state, players: [withoutMoney] }).success, false)
 })
 
@@ -953,8 +953,8 @@ test("inventory schema: known kinds only, money is a non-negative integer", () =
 const d20 = (n: number) => (n - 1) / 20 + 0.01
 
 // Two players and two goblins: p1 +3, p2 -1, e1 +2, e2 +2
-const ally: Player = { ...state.players[0], id: "p2", name: "Борин", initiativeModifier: -1 }
-const archer = { ...state.enemies[0], id: "e2", name: "Гоблин-лучник" }
+const ally: Player = { ...state.players[0]!, id: "p2", name: "Борин", initiativeModifier: -1 }
+const archer = { ...state.enemies[0]!, id: "e2", name: "Гоблин-лучник" }
 const crowd: GameState = {
   ...state,
   players: [...state.players, ally],
@@ -1295,7 +1295,7 @@ test("turn passing: a hit in combat passes the turn and the event tells who is n
     round: 1,
     activeCreatureId: "e1",
   })
-  assert.equal(r.state.enemies[0].hp, 1)
+  assert.equal(r.state.enemies[0]!.hp, 1)
 })
 
 test("turn passing: a miss passes the turn too", () => {
@@ -1381,7 +1381,7 @@ test("combat end: a dying ally next in the order does not roll after the last en
   assert.equal(calls(), 2)
   assert.deepEqual(r.event.saveEvents, [])
   assert.equal(r.state.combat, null)
-  assert.equal(r.state.players[1].saveRollFails, 0)
+  assert.equal(r.state.players[1]!.saveRollFails, 0)
 })
 
 test("combat end: a hit that leaves both sides keeps the combat", () => {
@@ -1399,7 +1399,7 @@ test("combat end: a death save after an attack that kills the last character clo
   assert.ok(r.isOk)
   assert.equal(r.event.hasHit, false)
   assert.equal(r.event.saveEvents.length, 1)
-  assert.equal(r.event.saveEvents[0].outcome, "dead")
+  assert.equal(r.event.saveEvents[0]!.outcome, "dead")
   assert.equal(r.event.nextTurn, null)
   // the turn reached Arwen past the end of the order, so the fight ended in round 2
   assert.deepEqual(r.event.combatEnd, { lastRound: 2 })
@@ -1503,8 +1503,8 @@ test("auto death save: the turn of a dying character rolls the save and goes on"
   ])
   assert.equal(r.event.combatEnd, null)
   assert.deepEqual(r.state.combat, { order: ["p1", "e1"], round: 2, activeCreatureId: "e1" })
-  assert.equal(r.state.players[0].saveRollSuccesses, 1)
-  assert.equal(r.state.players[0].hp, 0)
+  assert.equal(r.state.players[0]!.saveRollSuccesses, 1)
+  assert.equal(r.state.players[0]!.hp, 0)
   assert.equal(calls(), 1)
 })
 
@@ -1512,8 +1512,8 @@ test("auto death save: a failure is recorded and the turn goes on", () => {
   const r = endTurn(arwenDown({ saveRollFails: 1 }), { creatureId: "e1" }, sequence(d20(5)).rng)
   assert.ok(r.isOk)
   assert.equal(r.event.nextTurn?.nextCreatureId, "e1")
-  assert.equal(r.event.saveEvents[0].outcome, "failure")
-  assert.equal(r.state.players[0].saveRollFails, 2)
+  assert.equal(r.event.saveEvents[0]!.outcome, "failure")
+  assert.equal(r.state.players[0]!.saveRollFails, 2)
 })
 
 test("auto death save: a natural 20 wakes the character and keeps the turn with them", () => {
@@ -1523,10 +1523,10 @@ test("auto death save: a natural 20 wakes the character and keeps the turn with 
   assert.equal(r.event.nextTurn?.round, 2)
   assert.equal(r.event.nextTurn?.isNewRound, true)
   assert.equal(r.event.combatEnd, null)
-  assert.equal(r.event.saveEvents[0].outcome, "regainedConsciousness")
+  assert.equal(r.event.saveEvents[0]!.outcome, "regainedConsciousness")
   // the state agrees with the event: Arwen is up and it is her turn
   assert.deepEqual(r.state.combat, { order: ["p1", "e1"], round: 2, activeCreatureId: "p1" })
-  assert.equal(r.state.players[0].hp, 1)
+  assert.equal(r.state.players[0]!.hp, 1)
   // she acts at once, and her attack passes the turn back to the goblin
   const hit = attack(r.state, daggerAtGoblin, sequence(0.5, 0.5).rng)
   assert.ok(hit.isOk)
@@ -1540,9 +1540,9 @@ test("auto death save: three successes stabilize, the turn goes on", () => {
     sequence(d20(12)).rng,
   )
   assert.ok(r.isOk)
-  assert.equal(r.event.saveEvents[0].outcome, "stable")
+  assert.equal(r.event.saveEvents[0]!.outcome, "stable")
   assert.equal(r.event.nextTurn?.nextCreatureId, "e1")
-  assert.equal(r.state.players[0].isStabilizedAfterSave, true)
+  assert.equal(r.state.players[0]!.isStabilizedAfterSave, true)
 })
 
 test("auto death save: a save that kills the last character closes the combat", () => {
@@ -1551,11 +1551,11 @@ test("auto death save: a save that kills the last character closes the combat", 
   assert.ok(r.isOk)
   // the save is reported even though nobody gets the next turn
   assert.equal(r.event.saveEvents.length, 1)
-  assert.equal(r.event.saveEvents[0].outcome, "dead")
+  assert.equal(r.event.saveEvents[0]!.outcome, "dead")
   assert.equal(r.event.nextTurn, null)
   assert.deepEqual(r.event.combatEnd, { lastRound: 2 })
   assert.equal(r.state.combat, null)
-  assert.equal(r.state.players[0].saveRollFails, 3)
+  assert.equal(r.state.players[0]!.saveRollFails, 3)
 })
 
 test("auto death save: a stable character is skipped without a roll", () => {
@@ -1568,7 +1568,7 @@ test("auto death save: a stable character is skipped without a roll", () => {
   assert.equal(r.event.nextTurn?.nextCreatureId, "e1")
   assert.equal(r.event.nextTurn?.round, 2)
   assert.deepEqual(r.event.saveEvents, [])
-  assert.equal(r.state.players[0].isStabilizedAfterSave, true)
+  assert.equal(r.state.players[0]!.isStabilizedAfterSave, true)
 })
 
 test("auto death save: two dying characters in a row both roll, in turn order", () => {
@@ -1589,8 +1589,8 @@ test("auto death save: two dying characters in a row both roll, in turn order", 
   )
   assert.equal(r.event.nextTurn?.nextCreatureId, "e1")
   assert.equal(r.event.nextTurn?.round, 2)
-  assert.equal(r.state.players[0].saveRollSuccesses, 1)
-  assert.equal(r.state.players[1].saveRollFails, 1)
+  assert.equal(r.state.players[0]!.saveRollSuccesses, 1)
+  assert.equal(r.state.players[1]!.saveRollFails, 1)
   assert.equal(calls(), 2)
 })
 
@@ -1614,9 +1614,9 @@ test("auto death save: an attack passes the turn the same way", () => {
   assert.equal(r.event.damage?.outcome, "down")
   assert.equal(r.event.nextTurn?.nextCreatureId, "e1")
   assert.equal(r.event.nextTurn?.round, 2)
-  assert.equal(r.event.saveEvents[0].outcome, "success")
-  assert.equal(r.state.players[0].saveRollFails, 1)
-  assert.equal(r.state.players[0].saveRollSuccesses, 1)
+  assert.equal(r.event.saveEvents[0]!.outcome, "success")
+  assert.equal(r.state.players[0]!.saveRollFails, 1)
+  assert.equal(r.state.players[0]!.saveRollSuccesses, 1)
   assert.equal(calls(), 3)
 })
 
@@ -1647,7 +1647,7 @@ test("state schema: initiative modifier is an integer from -5 to 10", () => {
   const make = (initiativeModifier: unknown) =>
     GameStateSchema.safeParse({
       ...state,
-      players: [{ ...state.players[0], initiativeModifier }],
+      players: [{ ...state.players[0]!, initiativeModifier }],
     }).success
   assert.equal(make(-5), true)
   assert.equal(make(10), true)
@@ -1660,7 +1660,7 @@ test("state schema: initiative modifier is an integer from -5 to 10", () => {
 // ---------- healing potions ----------
 // The sample potion is 2d4 + 2: rng 0.5 rolls 3 + 3 = 8 in total
 
-const dagger = state.players[0].inventory[0]
+const dagger = state.players[0]!.inventory[0]!
 const drinkOwnPotion = { userId: "p1", potionId: "potion", targetId: "p1" }
 
 test("potion: drinking it heals by the potion dice, removes it and fills the event", () => {
@@ -1682,11 +1682,11 @@ test("potion: drinking it heals by the potion dice, removes it and fills the eve
     outcome: "healed",
   })
   // the drinker is also the target: neither the heal nor the removal is lost
-  assert.equal(r.state.players[0].hp, 11)
-  assert.deepEqual(r.state.players[0].inventory, [dagger])
+  assert.equal(r.state.players[0]!.hp, 11)
+  assert.deepEqual(r.state.players[0]!.inventory, [dagger])
   // the original state is untouched
-  assert.equal(wounded.players[0].hp, 3)
-  assert.equal(wounded.players[0].inventory.length, 2)
+  assert.equal(wounded.players[0]!.hp, 3)
+  assert.equal(wounded.players[0]!.inventory.length, 2)
 })
 
 test("potion: an ally pours it into a dying character, the potion leaves the ally", () => {
@@ -1697,38 +1697,38 @@ test("potion: an ally pours it into a dying character, the potion leaves the all
   assert.equal(r.event.targetId, "p1")
   assert.equal(r.event.outcome, "regainedConsciousness")
   const [p1, p2] = r.state.players
-  assert.equal(p1.hp, 8)
-  assert.equal(p1.saveRollFails, 0)
-  assert.equal(p1.saveRollSuccesses, 0)
-  assert.deepEqual(p1.inventory, [dagger])
-  assert.deepEqual(p2.inventory, [dagger])
-  assert.equal(p2.hp, ally.hp)
+  assert.equal(p1!.hp, 8)
+  assert.equal(p1!.saveRollFails, 0)
+  assert.equal(p1!.saveRollSuccesses, 0)
+  assert.deepEqual(p1!.inventory, [dagger])
+  assert.deepEqual(p2!.inventory, [dagger])
+  assert.equal(p2!.hp, ally.hp)
 })
 
 test("potion: an enemy drinks its own potion", () => {
-  const potion = state.players[0].inventory[1]
-  const s = withGoblin({ hp: 2, inventory: [...state.enemies[0].inventory, potion] })
+  const potion = state.players[0]!.inventory[1]!
+  const s = withGoblin({ hp: 2, inventory: [...state.enemies[0]!.inventory, potion] })
   const r = applyHealingPotion(s, { userId: "e1", potionId: "potion", targetId: "e1" }, fixed(0.5))
   assert.ok(r.isOk)
-  assert.equal(r.state.enemies[0].hp, 7) // 2 + 8, capped at max HP 7
-  assert.deepEqual(r.state.enemies[0].inventory, state.enemies[0].inventory)
+  assert.equal(r.state.enemies[0]!.hp, 7) // 2 + 8, capped at max HP 7
+  assert.deepEqual(r.state.enemies[0]!.inventory, state.enemies[0]!.inventory)
   assert.deepEqual(r.state.players, state.players)
 })
 
 test("potion: only the used potion is removed", () => {
-  const potion = state.players[0].inventory[1]
+  const potion = state.players[0]!.inventory[1]!
   const second = { ...potion, id: "potion-2" }
   const s = withPlayer({ hp: 3, inventory: [dagger, potion, second] })
   const r = applyHealingPotion(s, drinkOwnPotion, fixed(0.5))
   assert.ok(r.isOk)
-  assert.deepEqual(r.state.players[0].inventory, [dagger, second])
+  assert.deepEqual(r.state.players[0]!.inventory, [dagger, second])
 })
 
 test("potion: in combat the active creature drinks it and keeps the turn", () => {
   const s = inCombat(["p1", "e1", "p2", "e2"], "p1", crowdWith("p1", { hp: 3 }))
   const r = applyHealingPotion(s, drinkOwnPotion, fixed(0.5))
   assert.ok(r.isOk)
-  assert.equal(r.state.players[0].hp, 11)
+  assert.equal(r.state.players[0]!.hp, 11)
   assert.deepEqual(r.state.combat, s.combat)
 })
 
@@ -1761,11 +1761,11 @@ test("potion: refusals roll nothing", () => {
 })
 
 test("potion schema: healing dice use the same limits", () => {
-  const potion = state.players[0].inventory[1]
+  const potion = state.players[0]!.inventory[1]!
   const make = (item: unknown) =>
     GameStateSchema.safeParse({
       ...state,
-      players: [{ ...state.players[0], inventory: [item] }],
+      players: [{ ...state.players[0]!, inventory: [item] }],
     }).success
   assert.equal(make(potion), true)
   assert.equal(make({ ...potion, healing: { diceCount: 11, diceSides: 4, bonus: 0 } }), false)
@@ -1786,10 +1786,10 @@ const axe = { ...dagger, id: "axe", name: "Топор" }
 const looting: GameState = GameStateSchema.parse({
   ...state,
   players: [...state.players, { ...ally, inventory: [axe], money: 4 }],
-  enemies: [{ ...state.enemies[0], inventory: [...state.enemies[0].inventory, key] }],
+  enemies: [{ ...state.enemies[0]!, inventory: [...state.enemies[0]!.inventory, key] }],
 })
-const scimitar = state.enemies[0].inventory[0]
-const potionItem = state.players[0].inventory[1]
+const scimitar = state.enemies[0]!.inventory[0]!
+const potionItem = state.players[0]!.inventory[1]!
 
 // The looting state with some fields of one creature replaced
 function lootingWith(id: string, patch: Partial<Player>): GameState {
@@ -1825,15 +1825,15 @@ test("transfer: looting a dead enemy moves the items and coins, fills the event"
   })
   const [p1] = r.state.players
   const [e1] = r.state.enemies
-  assert.deepEqual(p1.inventory, [dagger, potionItem, scimitar, key])
-  assert.equal(p1.money, 13)
-  assert.deepEqual(e1.inventory, [])
-  assert.equal(e1.money, 0)
+  assert.deepEqual(p1!.inventory, [dagger, potionItem, scimitar, key])
+  assert.equal(p1!.money, 13)
+  assert.deepEqual(e1!.inventory, [])
+  assert.equal(e1!.money, 0)
   // the result is a valid state: no item exists twice
   assert.equal(GameStateSchema.safeParse(r.state).success, true)
   // the original state is untouched
-  assert.equal(deadGoblin.enemies[0].inventory.length, 2)
-  assert.equal(deadGoblin.players[0].money, 10)
+  assert.equal(deadGoblin.enemies[0]!.inventory.length, 2)
+  assert.equal(deadGoblin.players[0]!.money, 10)
 })
 
 test("transfer: the giver keeps the items that were not asked for", () => {
@@ -1845,10 +1845,10 @@ test("transfer: the giver keeps the items that were not asked for", () => {
   })
   assert.ok(r.isOk)
   const [p1, p2] = r.state.players
-  assert.deepEqual(p1.inventory, [dagger])
-  assert.deepEqual(p2.inventory, [axe, potionItem])
-  assert.equal(p1.money, 10)
-  assert.equal(p2.money, 4)
+  assert.deepEqual(p1!.inventory, [dagger])
+  assert.deepEqual(p2!.inventory, [axe, potionItem])
+  assert.equal(p1!.money, 10)
+  assert.equal(p2!.money, 4)
   assert.equal(r.event.moneyTransferred, 0)
 })
 
@@ -1858,14 +1858,14 @@ test("transfer: unknown ids are reported, the found items still move", () => {
   // the dagger exists, but in someone else's inventory
   assert.deepEqual(r.event.notFoundIds, ["bow", "dagger"])
   assert.deepEqual(r.event.itemsTransferred, [{ id: "scimitar", name: "Скимитар" }])
-  assert.deepEqual(r.state.enemies[0].inventory, [key])
+  assert.deepEqual(r.state.enemies[0]!.inventory, [key])
 })
 
 test("transfer: a repeated id moves the item once", () => {
   const r = transferItems(deadGoblin, { ...lootGoblin, itemIds: ["scimitar", "scimitar"] })
   assert.ok(r.isOk)
   assert.deepEqual(r.event.itemsTransferred, [{ id: "scimitar", name: "Скимитар" }])
-  assert.equal(r.state.players[0].inventory.filter((i) => i.id === "scimitar").length, 1)
+  assert.equal(r.state.players[0]!.inventory.filter((i) => i.id === "scimitar").length, 1)
   assert.equal(GameStateSchema.safeParse(r.state).success, true)
 })
 
@@ -1873,8 +1873,8 @@ test("transfer: no more coins than the giver has", () => {
   const r = transferItems(deadGoblin, { ...lootGoblin, itemIds: [], moneyToTransfer: 100 })
   assert.ok(r.isOk)
   assert.equal(r.event.moneyTransferred, 3)
-  assert.equal(r.state.players[0].money, 13)
-  assert.equal(r.state.enemies[0].money, 0)
+  assert.equal(r.state.players[0]!.money, 13)
+  assert.equal(r.state.enemies[0]!.money, 0)
   assert.deepEqual(r.event.itemsTransferred, [])
 })
 
@@ -1891,7 +1891,7 @@ test("transfer: a conscious creature can give, a down character can be looted", 
     moneyToTransfer: 0,
   })
   assert.ok(looted.isOk)
-  assert.deepEqual(looted.state.players[1].inventory, [axe, dagger])
+  assert.deepEqual(looted.state.players[1]!.inventory, [axe, dagger])
 })
 
 test("transfer: in combat the active giver hands an item over and keeps the turn", () => {
@@ -1973,13 +1973,13 @@ test("delete: removes the found items and coins, fills the event, the original i
     moneyTaken: 4,
   })
   const [p1, p2] = r.state.players
-  assert.deepEqual(p1.inventory, [dagger])
-  assert.equal(p1.money, 6)
+  assert.deepEqual(p1!.inventory, [dagger])
+  assert.equal(p1!.money, 6)
   // nobody else is touched
-  assert.deepEqual(p2, looting.players[1])
+  assert.deepEqual(p2, looting.players[1]!)
   assert.deepEqual(r.state.enemies, looting.enemies)
-  assert.equal(looting.players[0].inventory.length, 2)
-  assert.equal(looting.players[0].money, 10)
+  assert.equal(looting.players[0]!.inventory.length, 2)
+  assert.equal(looting.players[0]!.money, 10)
 })
 
 test("delete: unknown ids are reported, the found items are still removed", () => {
@@ -1992,22 +1992,22 @@ test("delete: unknown ids are reported, the found items are still removed", () =
   assert.ok(r.isOk)
   assert.deepEqual(r.event.deletedItems, [{ id: "dagger", name: "Кинжал" }])
   assert.deepEqual(r.event.notFoundIds, ["bow", "axe"])
-  assert.deepEqual(r.state.players[0].inventory, [potionItem])
-  assert.deepEqual(r.state.players[1].inventory, [axe])
+  assert.deepEqual(r.state.players[0]!.inventory, [potionItem])
+  assert.deepEqual(r.state.players[1]!.inventory, [axe])
 })
 
 test("delete: no more coins than the creature has", () => {
   const r = deleteItems(looting, { targetId: "e1", itemIds: [], moneyToTake: 100 })
   assert.ok(r.isOk)
   assert.equal(r.event.moneyTaken, 3)
-  assert.equal(r.state.enemies[0].money, 0)
+  assert.equal(r.state.enemies[0]!.money, 0)
   assert.deepEqual(r.event.deletedItems, [])
 })
 
 test("delete: works on a dead creature and in combat on anyone's turn, the turn stays", () => {
   const fromBody = deleteItems(deadGoblin, { targetId: "e1", itemIds: ["key"], moneyToTake: 0 })
   assert.ok(fromBody.isOk)
-  assert.deepEqual(fromBody.state.enemies[0].inventory, [scimitar])
+  assert.deepEqual(fromBody.state.enemies[0]!.inventory, [scimitar])
 
   const s = inCombat(["p1", "e1", "p2"], "e1", looting)
   const r = deleteItems(s, { targetId: "p1", itemIds: ["dagger"], moneyToTake: 0 })
@@ -2076,13 +2076,13 @@ test("give: new items get engine ids and land at the end of the inventory, coins
     ],
     moneyGiven: 5,
   })
-  const p2 = r.state.players[1]
+  const p2 = r.state.players[1]!
   assert.deepEqual(p2.inventory, [axe, { ...rope, id: "item-1" }, { ...shortsword, id: "item-2" }])
   assert.equal(p2.money, 9)
   assert.equal(GameStateSchema.safeParse(r.state).success, true)
   // the original state is untouched
-  assert.deepEqual(looting.players[1].inventory, [axe])
-  assert.equal(looting.players[1].money, 4)
+  assert.deepEqual(looting.players[1]!.inventory, [axe])
+  assert.equal(looting.players[1]!.money, 4)
 })
 
 test("give: ids already taken anywhere in the state are skipped", () => {
@@ -2114,7 +2114,7 @@ test("give: the same item data twice makes two separate items", () => {
   })
   assert.ok(r.isOk)
   assert.deepEqual(
-    r.state.players[0].inventory.map((i) => i.id),
+    r.state.players[0]!.inventory.map((i) => i.id),
     ["dagger", "potion", "item-1", "item-2"],
   )
 })
@@ -2138,7 +2138,7 @@ test("give: a given weapon can be used to attack right away", () => {
 test("give: coins only, an enemy, a down character, in combat on anyone's turn", () => {
   const coins = giveItems(looting, { targetId: "e1", items: [], moneyToGive: 2 })
   assert.ok(coins.isOk)
-  assert.equal(coins.state.enemies[0].money, 5)
+  assert.equal(coins.state.enemies[0]!.money, 5)
   assert.deepEqual(coins.event.itemsGiven, [])
 
   const down = giveItems(lootingWith("p1", { hp: 0 }), {
@@ -2178,7 +2178,7 @@ test("give args schema: items without ids, every kind keeps its own fields", () 
   assert.equal(all.success, true)
   // an id from the model is dropped, not kept
   const withId = schema.parse({ targetId: "p1", items: [{ ...rope, id: "dagger" }] })
-  assert.equal(Object.hasOwn(withId.items[0], "id"), false)
+  assert.equal(Object.hasOwn(withId.items[0]!, "id"), false)
   const bad: [string, unknown][] = [
     ["weapon without damage", { ...shortsword, damage: undefined }],
     ["potion without healing", { ...smallPotion, healing: undefined }],
@@ -2239,12 +2239,12 @@ test("spawn: enemies get engine ids and full hp, their items get ids, the event 
     ...orc,
     id: "enemy-1",
     hp: 15,
-    inventory: [{ ...orc.inventory[0], id: "item-1" }],
+    inventory: [{ ...orc.inventory[0]!, id: "item-1" }],
   })
   assert.deepEqual(spawnedWolf, { ...wolf, id: "enemy-2", hp: 11 })
   assert.equal(r.state.combat, null)
   // the old creatures stay, the result is a valid state, the original is untouched
-  assert.deepEqual(r.state.enemies[0], state.enemies[0])
+  assert.deepEqual(r.state.enemies[0]!, state.enemies[0]!)
   assert.deepEqual(r.state.players, state.players)
   assert.equal(GameStateSchema.safeParse(r.state).success, true)
   assert.equal(state.enemies.length, 1)
@@ -2253,8 +2253,8 @@ test("spawn: enemies get engine ids and full hp, their items get ids, the event 
 test("spawn: creature ids taken by enemies or players are skipped", () => {
   const s: GameState = {
     ...state,
-    players: [{ ...state.players[0], id: "enemy-1" }],
-    enemies: [{ ...state.enemies[0], id: "enemy-3" }],
+    players: [{ ...state.players[0]!, id: "enemy-1" }],
+    enemies: [{ ...state.enemies[0]!, id: "enemy-3" }],
   }
   const r = spawnEnemies(s, { enemies: [wolf, wolf] })
   assert.ok(r.isOk)
@@ -2270,8 +2270,8 @@ test("spawn: item ids are unique across the state and across the enemies of one 
     ...state,
     players: [
       {
-        ...state.players[0],
-        inventory: [...state.players[0].inventory, { ...rope, id: "item-1" }],
+        ...state.players[0]!,
+        inventory: [...state.players[0]!.inventory, { ...rope, id: "item-1" }],
       },
     ],
   }
@@ -2333,7 +2333,7 @@ test("spawn: combat goes on while a newcomer stands, even after the first enemy 
   // e1 at 1 HP dies (d20 = 11, 16 vs AC 15; d4 = 3)
   const s: GameState = {
     ...state,
-    enemies: [{ ...state.enemies[0], hp: 1 }],
+    enemies: [{ ...state.enemies[0]!, hp: 1 }],
     combat: { order: ["p1", "e1"], round: 1, activeCreatureId: "p1" },
   }
   const spawned = spawnEnemies(s, { enemies: [wolf] })
@@ -2355,10 +2355,10 @@ test("spawn args schema: no id or hp from the model, bounds on the numbers, at l
   // no inventory means an empty one
   const { inventory: _, ...bare } = wolf
   const parsed = schema.parse({ enemies: [{ ...bare, id: "e1", hp: 999 }] })
-  assert.deepEqual(parsed.enemies[0].inventory, [])
+  assert.deepEqual(parsed.enemies[0]!.inventory, [])
   // an id and hp from the model are dropped, not kept
-  assert.equal(Object.hasOwn(parsed.enemies[0], "id"), false)
-  assert.equal(Object.hasOwn(parsed.enemies[0], "hp"), false)
+  assert.equal(Object.hasOwn(parsed.enemies[0]!, "id"), false)
+  assert.equal(Object.hasOwn(parsed.enemies[0]!, "hp"), false)
 
   assert.equal(schema.safeParse({ enemies: [] }).success, false)
   const bad: [string, unknown][] = [
@@ -2383,8 +2383,8 @@ test("change location: the place is replaced, every enemy stays behind, the even
   const s: GameState = {
     ...state,
     enemies: [
-      { ...state.enemies[0], hp: 0 },
-      { ...state.enemies[0], id: "e2", name: "Гоблин-лучник", inventory: [] },
+      { ...state.enemies[0]!, hp: 0 },
+      { ...state.enemies[0]!, id: "e2", name: "Гоблин-лучник", inventory: [] },
     ],
   }
   const r = changeLocation(s, hall)
@@ -2410,8 +2410,8 @@ test("change location: the characters keep everything: hp, death saves, inventor
   const s: GameState = {
     ...state,
     players: [
-      { ...state.players[0], hp: 0, saveRollFails: 1, saveRollSuccesses: 2, money: 4 },
-      { ...state.players[0], id: "p2", name: "Борин", hp: 5, inventory: [] },
+      { ...state.players[0]!, hp: 0, saveRollFails: 1, saveRollSuccesses: 2, money: 4 },
+      { ...state.players[0]!, id: "p2", name: "Борин", hp: 5, inventory: [] },
     ],
   }
   const r = changeLocation(s, hall)

@@ -43,8 +43,11 @@ export class JwtAuthGuard implements CanActivate {
   }
 
   private extractBearerToken(authorization: string | undefined): string | undefined {
-    const parts = authorization?.split(" ")
-    if (!parts || parts.length !== 2 || parts[0].toLowerCase() !== "bearer") return undefined
-    return parts[1]
+    if (!authorization) return undefined
+    const parts = authorization.split(" ")
+    const [authMethod, token] = parts
+    if (parts.length !== 2 || !authMethod || !token || authMethod.toLowerCase() !== "bearer")
+      return undefined
+    return token
   }
 }

@@ -125,7 +125,7 @@ test("toTools: one function tool per definition, schema goes to parameters", () 
   const tools = translateToolDefinitionsToTools(toolDefinitions)
   assert.equal(tools.length, toolDefinitions.length)
   tools.forEach((tool, i) => {
-    const td = toolDefinitions[i]
+    const td = toolDefinitions[i]!
     assert.deepEqual(tool, {
       type: "function",
       function: { name: td.name, description: td.description, parameters: td.argsSchema },
@@ -400,8 +400,8 @@ test("toMessages: each record becomes its own tool message with the event and th
   const calls = assistantCalls(m[2])
   const first = toolMessage(m[3])
   const second = toolMessage(m[4])
-  assert.equal(first.tool_call_id, calls[0].id)
-  assert.equal(second.tool_call_id, calls[1].id)
+  assert.equal(first.tool_call_id, calls[0]!.id)
+  assert.equal(second.tool_call_id, calls[1]!.id)
   assert.deepEqual(JSON.parse(first.content as string), checkRecord.event)
   assert.deepEqual(JSON.parse(second.content as string), damageRecord.event)
 })
@@ -421,8 +421,8 @@ test("toMessages: a failed result becomes a tool message with the error object a
   const calls = assistantCalls(m[1])
   const first = toolMessage(m[2])
   const second = toolMessage(m[3])
-  assert.equal(first.tool_call_id, calls[0].id)
-  assert.equal(second.tool_call_id, calls[1].id)
+  assert.equal(first.tool_call_id, calls[0]!.id)
+  assert.equal(second.tool_call_id, calls[1]!.id)
   assert.deepEqual(JSON.parse(first.content as string), { error: "Character p9 not found" })
   assert.deepEqual(JSON.parse(second.content as string), { error: "skipped: previous call failed" })
 })
@@ -434,9 +434,9 @@ test("toMessages: two calls of the same tool in one message get different ids", 
   ]
   const m = translateStoryMessagesToMessages(history, instruction)
   const calls = assistantCalls(m[1])
-  assert.notEqual(calls[0].id, calls[1].id)
-  assert.equal(toolMessage(m[2]).tool_call_id, calls[0].id)
-  assert.equal(toolMessage(m[3]).tool_call_id, calls[1].id)
+  assert.notEqual(calls[0]!.id, calls[1]!.id)
+  assert.equal(toolMessage(m[2]).tool_call_id, calls[0]!.id)
+  assert.equal(toolMessage(m[3]).tool_call_id, calls[1]!.id)
 })
 
 test("toMessages: results of a later round point to the calls of that round", () => {
@@ -451,7 +451,7 @@ test("toMessages: results of a later round point to the calls of that round", ()
   ]
   const m = translateStoryMessagesToMessages(history, instruction)
   const laterCalls = assistantCalls(m[6])
-  assert.equal(toolMessage(m[7]).tool_call_id, laterCalls[0].id)
+  assert.equal(toolMessage(m[7]).tool_call_id, laterCalls[0]!.id)
 })
 
 test("toMessages: call ids are unique across the whole history", () => {
@@ -504,7 +504,7 @@ test("generate: without tool definitions the request has no tools key", async ()
   const { provider, requests } = recordingGroq()
   await provider.generate([], [], instruction)
   assert.equal(requests.length, 1)
-  assert.equal("tools" in requests[0], false)
+  assert.equal("tools" in requests[0]!, false)
 })
 
 test("generate: with tool definitions the request has the tools", async () => {

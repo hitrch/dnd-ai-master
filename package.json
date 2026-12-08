@@ -10,6 +10,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p packages/shared && tsc --noEmit -p apps/server",
     "prepare": "husky"
   },
   "devDependencies": {

@@ -396,6 +396,7 @@ export function findStartOfLastActions(messages: StoryMessage[], actionCount: nu
 
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]
+    if (!message) throw new Error(`Message index out of bounds: ${i}`)
     if (message.messageType === "player_text") {
       playerTextCount++
       actionIndex = i
@@ -429,24 +430,24 @@ export function splitHistoryForSummary(
   actionsToKeepFull: number,
   oldActionsToSummarize: number,
 ): SplitHistoryForSummaryResult {
-  const messagesToSummarize: StoryMessage[] = []
   const endOfCompactedMessages = findStartOfLastActions(messages, actionsToKeepFull)
+  const messagesToSummarize: StoryMessage[] = messages.slice(0, endOfCompactedMessages)
   let compactedMessageCounter = 0
 
-  for (let i = 0; i < endOfCompactedMessages; i++) {
-    if (messages[i].messageType === "player_text") {
+  for (const message of messagesToSummarize) {
+    if (message.messageType === "player_text") {
       compactedMessageCounter++
     }
   }
 
   if (compactedMessageCounter >= oldActionsToSummarize) {
     return {
-      messagesToSummarize: messages.slice(0, endOfCompactedMessages),
+      messagesToSummarize,
       messagesToKeep: messages.slice(endOfCompactedMessages),
     }
   }
 
-  return { messagesToSummarize, messagesToKeep: messages }
+  return { messagesToSummarize: [], messagesToKeep: messages }
 }
 
 export class Master {

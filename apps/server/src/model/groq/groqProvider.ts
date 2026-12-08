@@ -97,8 +97,7 @@ export function translateStoryMessagesToMessages(
 ): ChatCompletionMessageParam[] {
   const result: ChatCompletionMessageParam[] = [{ role: "system", content: systemInstruction }]
   let lastCallIds: string[] = []
-  for (let i = 0; i < messages.length; i++) {
-    const message = messages[i]
+  for (const [i, message] of messages.entries()) {
     switch (message.messageType) {
       case "player_text": {
         result.push({ role: "user", content: message.text })

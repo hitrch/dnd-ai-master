@@ -248,9 +248,9 @@ test("fromResponse: round trip of tool calls keeps names and args", () => {
     { name: "apply_damage", args: { targetId: "e1", diceCount: 1, diceSides: 4, bonus: 0 } },
   ]
   const [content] = translateStoryMessagesToContent([
-    { messageType: "tool_calls", calls: [calls[0]] },
+    { messageType: "tool_calls", calls: [calls[0]!] },
   ])
-  const r = translateContentResponseToModelResponse(geminiResponse(content.parts))
+  const r = translateContentResponseToModelResponse(geminiResponse(content!.parts))
   assert.deepEqual(r, { messageType: "tool_calls", calls })
 })
 
@@ -300,7 +300,7 @@ test("signature: call without a signature has no signature key at all", () => {
   assert.ok(r.messageType === "tool_calls")
   assert.equal(Object.hasOwn(r.calls[0], "signature"), false)
   const [content] = translateStoryMessagesToContent([r])
-  assert.equal(Object.hasOwn(content.parts?.[0] ?? {}, "thoughtSignature"), false)
+  assert.equal(Object.hasOwn(content!.parts?.[0] ?? {}, "thoughtSignature"), false)
 })
 
 test("signature: round trip keeps the signature", () => {
@@ -310,7 +310,7 @@ test("signature: round trip keeps the signature", () => {
   const r = translateContentResponseToModelResponse(geminiResponse(parts))
   assert.ok(r.messageType === "tool_calls")
   const [content] = translateStoryMessagesToContent([r])
-  assert.deepEqual(content.parts, parts)
+  assert.deepEqual(content!.parts, parts)
 })
 
 // ---------- translateToolDefinitionsToTools ----------
@@ -341,7 +341,7 @@ test("toTools: definitions become one tool with a function declaration per defin
 test("toTools: every real tool definition is declared", () => {
   const [tool] = translateToolDefinitionsToTools(toolDefinitions)
   assert.deepEqual(
-    tool.functionDeclarations?.map((d) => d.name),
+    tool!.functionDeclarations?.map((d) => d.name),
     toolDefinitions.map((d) => d.name),
   )
 })

@@ -49,7 +49,7 @@ test("HealthService: query fails -> down, does not throw, logs the cause", async
 
   assert.deepEqual(await service.health(), { database: "down" })
   assert.equal(loggerError.mock.callCount(), 1)
-  assert.equal(loggerError.mock.calls[0].arguments[0], refusedError)
+  assert.equal(loggerError.mock.calls[0]!.arguments[0], refusedError)
 })
 
 test("HealthService: checks the database on every call, not once", async (t) => {

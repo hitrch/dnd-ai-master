@@ -58,8 +58,8 @@ test("mutating the read copy does not change the stored state", async () => {
 
   const copy = await service.getRoomById(id)
   assert.ok(copy)
-  copy.players[0].hp = 0
-  copy.players[0].skills.stealth = 99
+  copy.players[0]!.hp = 0
+  copy.players[0]!.skills.stealth = 99
 
   assert.deepEqual(await service.getRoomById(id), makeState())
 })
@@ -69,7 +69,7 @@ test("mutating the input after creation does not change the stored state", async
   const input = makeState()
   const id = await service.createRoom(input)
 
-  input.players[0].hp = 0
+  input.players[0]!.hp = 0
   input.enemies.pop()
 
   assert.deepEqual(await service.getRoomById(id), makeState())
@@ -104,7 +104,7 @@ test("deleting one room leaves the others intact", async () => {
 
 const damaged = () => {
   const s = makeState()
-  s.enemies[0].hp = 3
+  s.enemies[0]!.hp = 3
   return s
 }
 
@@ -118,7 +118,7 @@ test("mutating the draft does not change the stored state", async () => {
   const service = new GameStateService()
   const id = await service.createRoom(makeState())
   const draft = await service.startAction(id)
-  draft.enemies[0].hp = 0
+  draft.enemies[0]!.hp = 0
   assert.deepEqual(await service.getRoomById(id), makeState())
 })
 
@@ -164,7 +164,7 @@ test("mutating the committed object afterwards does not change the stored state"
   await service.startAction(id)
   const next = damaged()
   await service.commitAction(id, next)
-  next.enemies[0].hp = 0
+  next.enemies[0]!.hp = 0
   assert.deepEqual(await service.getRoomById(id), damaged())
 })
 
@@ -172,7 +172,7 @@ test("cancel keeps the previous state and releases the lock", async () => {
   const service = new GameStateService()
   const id = await service.createRoom(makeState())
   const draft = await service.startAction(id)
-  draft.enemies[0].hp = 0
+  draft.enemies[0]!.hp = 0
   await service.cancelAction(id)
   assert.deepEqual(await service.getRoomById(id), makeState())
   assert.deepEqual(await service.startAction(id), makeState())

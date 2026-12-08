@@ -217,6 +217,7 @@ function findNextActiveCreatureInCombat(
   for (let i = 1; i < creatures.length; i++) {
     const currentIndex = (i + currentActiveCreatureIndex) % creatures.length
     const creature = creatures[currentIndex]
+    if (!creature) throw new Error(`Creature out of bounds with index ${currentIndex}`)
     if (!isCreatureDead(creature)) {
       nextActiveCreature = creature
       if (currentIndex < currentActiveCreatureIndex) {
@@ -710,7 +711,8 @@ export function startCombat(
   // On equal totals the order of participantIds is kept.
   participants.sort((a, b) => b.total - a.total)
   const order = participants.map((c) => c.id)
-
+  const activeCreatureId = order[0]
+  if (!activeCreatureId) throw new Error("Combat order is empty after participants validation")
   return {
     isOk: true,
     state: {
@@ -718,7 +720,7 @@ export function startCombat(
       combat: {
         order,
         round: 1,
-        activeCreatureId: order[0],
+        activeCreatureId,
       },
     },
     event: {
@@ -908,12 +910,12 @@ export function giveItems(state: GameState, args: GiveItemsArgs): ReturnResult<"
   const itemsGiven: Item[] = []
   const takenItemsIdsInState = getItemsIdsFromState(state)
 
-  for (let i = 0; i < args.items.length; i++) {
+  for (const item of args.items) {
     const newId = generateEntityId(
       "item",
       new Set([...takenItemsIdsInState, ...itemsGiven.map((item) => item.id)]),
     )
-    itemsGiven.push({ ...args.items[i], id: newId })
+    itemsGiven.push({ ...item, id: newId })
   }
 
   const nextState = changeCreatureInState(state, {
@@ -947,18 +949,18 @@ export function spawnEnemies(
     ...state.players.map((p) => p.id),
   ]
 
-  for (let i = 0; i < args.enemies.length; i++) {
+  for (const enemy of args.enemies) {
     const takenIds = new Set([...newEnemies.map((e) => e.id), ...takenCreaturesIdsInState])
     const newEnemyId = generateEntityId("enemy", takenIds)
-    const inventoryWithIds = args.enemies[i].inventory.map((item) => {
+    const inventoryWithIds = enemy.inventory.map((item) => {
       const newItemId = generateEntityId("item", new Set([...newTakenItemIds, ...itemIdsFromState]))
       newTakenItemIds.push(newItemId)
       return { ...item, id: newItemId }
     })
     newEnemies.push({
-      ...args.enemies[i],
+      ...enemy,
       id: newEnemyId,
-      hp: args.enemies[i].maxHp,
+      hp: enemy.maxHp,
       inventory: inventoryWithIds,
     })
   }

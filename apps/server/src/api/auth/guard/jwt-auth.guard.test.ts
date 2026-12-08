@@ -189,7 +189,7 @@ function currentUserFactory(): ParamFactory {
     string,
     { factory: ParamFactory }
   >
-  const entry = Object.values(args)[0]
+  const entry = Object.values(args)[0]!
   assert.ok(entry, "expected @CurrentUser() to register a route argument")
   return entry.factory
 }
