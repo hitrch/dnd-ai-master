@@ -3,6 +3,8 @@ import type { Env } from "../config/env.js"
 import { User } from "../users/user.entity.js"
 import { SnakeNamingStrategy } from "./snake-naming.strategy.js"
 import { Session } from "../auth/sessions/session.entity.js"
+import { Room } from "../rooms/room.entity.js"
+import { RoomMember } from "../rooms/room-member.entity.js"
 
 export type DatabaseEnv = Pick<
   Env,
@@ -20,7 +22,7 @@ export function createDataSourceOptions(env: DatabaseEnv): DataSourceOptions {
     password: env.POSTGRES_PASSWORD,
     database: env.POSTGRES_DB,
     synchronize: false,
-    entities: [User, Session],
+    entities: [User, Session, Room, RoomMember],
     namingStrategy: new SnakeNamingStrategy(),
     // uuid defaults use gen_random_uuid(), built into Postgres 13+,
     // so TypeORM does not have to install the uuid-ossp extension outside of migrations.

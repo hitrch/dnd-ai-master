@@ -9,6 +9,7 @@ import { AuthModule } from "./auth/auth.module.js"
 import { minutes, ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler"
 import { APP_GUARD } from "@nestjs/core"
 import { AdminModule } from "./admin/admin.module.js"
+import { RoomsModule } from "./rooms/rooms.module.js"
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { AdminModule } from "./admin/admin.module.js"
     HealthModule,
     AuthModule,
     AdminModule,
+    RoomsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
