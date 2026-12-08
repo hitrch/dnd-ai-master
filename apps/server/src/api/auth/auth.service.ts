@@ -5,6 +5,7 @@ import argon2 from "argon2"
 import { JwtService } from "@nestjs/jwt"
 import type { User } from "../users/user.entity.js"
 import { SessionsService } from "./sessions/sessions.service.js"
+import { INVALID_ACCESS_TOKEN } from "./guard/guard.types.js"
 
 export type AuthTokens = {
   accessToken: string
@@ -12,7 +13,6 @@ export type AuthTokens = {
   refreshTokenExpiresAt: Date
 }
 const INVALID_REFRESH_TOKEN = "Invalid refresh token"
-const INVALID_ACCESS_TOKEN = "Invalid access token"
 
 @Injectable()
 export class AuthService {

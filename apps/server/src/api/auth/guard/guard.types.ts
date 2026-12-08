@@ -8,3 +8,4 @@ export const JwtPayloadSchema = z.object({
 })
 
 export type RequestWithUserId = Request & { userId: string }
+export const INVALID_ACCESS_TOKEN = "Invalid access token"

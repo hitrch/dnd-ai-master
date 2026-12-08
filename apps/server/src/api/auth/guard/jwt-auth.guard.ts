@@ -7,7 +7,7 @@ import {
 import { JwtService } from "@nestjs/jwt"
 import { Reflector } from "@nestjs/core"
 import { IS_PUBLIC_KEY } from "./public.decorator.js"
-import { JwtPayloadSchema, type RequestWithUserId } from "./guard.types.js"
+import { INVALID_ACCESS_TOKEN, JwtPayloadSchema, type RequestWithUserId } from "./guard.types.js"
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -25,18 +25,17 @@ export class JwtAuthGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest<RequestWithUserId>()
     const token = this.extractBearerToken(request.headers.authorization)
-    if (!token) throw new UnauthorizedException("Wrong token provided")
+    if (!token) throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
 
     let verifyResult: unknown
     try {
       verifyResult = await this.jwtService.verifyAsync(token)
     } catch {
-      throw new UnauthorizedException("Invalid token")
+      throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
     }
 
     const safeParseResult = JwtPayloadSchema.safeParse(verifyResult)
-    if (!safeParseResult.success)
-      throw new UnauthorizedException(`Failed to parse verification result`)
+    if (!safeParseResult.success) throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
 
     request.userId = safeParseResult.data.sub
     return true
