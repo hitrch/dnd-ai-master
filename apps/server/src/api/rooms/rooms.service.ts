@@ -73,18 +73,36 @@ export class RoomsService {
     const user = await this.usersService.findUserById(currentUserId)
     if (!user) throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
 
-    const room = await this.roomRepository.findOne({
-      where: { id: roomId },
-      select: { id: true, ownerId: true, createdAt: true },
-    })
-    if (!room) throw new NotFoundException("Room not found")
-    if (room.ownerId !== currentUserId) throw new ForbiddenException("Not the owner of the room")
-
+    const room = await this.getOwnedRoom(currentUserId, roomId)
     await this.roomRepository.update({ id: roomId }, { name: roomInfo.name })
     return {
       id: room.id,
       name: roomInfo.name,
       createdAt: room.createdAt.toISOString(),
     }
+  }
+
+  async deleteRoomById(userId: string, roomId: string): Promise<void> {
+    const user = await this.usersService.findUserById(userId)
+    if (!user) throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
+
+    await this.getOwnedRoom(userId, roomId)
+    await this.roomRepository.delete({ id: roomId })
+  }
+
+  // The room if the user owns it; throws 404 if there is no such room, 403 if the user is not the owner.
+  // Only the selected columns are loaded: the return type lists them so that nothing else is read by mistake.
+  private async getOwnedRoom(
+    userId: string,
+    roomId: string,
+  ): Promise<Pick<Room, "id" | "ownerId" | "createdAt">> {
+    const room = await this.roomRepository.findOne({
+      where: { id: roomId },
+      select: { id: true, ownerId: true, createdAt: true },
+    })
+    if (!room) throw new NotFoundException("Room not found")
+    if (room.ownerId !== userId) throw new ForbiddenException("Not the owner of the room")
+
+    return room
   }
 }

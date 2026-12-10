@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, Patch, Post } from "@nestjs/common"
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+} from "@nestjs/common"
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js"
 import {
   RoomsResponseSchema,
@@ -15,6 +25,7 @@ import {
   ApiBody,
   ApiCreatedResponse,
   ApiForbiddenResponse,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiParam,
@@ -70,5 +81,22 @@ export class RoomsController {
     @Body(new ZodValidationPipe(RoomUpdateBodySchema)) body: RoomUpdateBody,
   ): Promise<RoomResponse> {
     return this.roomsService.updateRoom(userId, roomId, body)
+  }
+
+  @Delete(":id")
+  @ApiParam({ name: "id", schema: zodToOpenApiSchema(UuidSchema) })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse({
+    description: "Room deleted",
+  })
+  @ApiBadRequestResponse({ description: "Invalid id" })
+  @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
+  @ApiForbiddenResponse({ description: "Only the room owner can delete the room" })
+  @ApiNotFoundResponse({ description: "Room not found" })
+  async deleteRoomById(
+    @CurrentUser() userId: string,
+    @Param("id", UuidPipe) roomId: string,
+  ): Promise<void> {
+    await this.roomsService.deleteRoomById(userId, roomId)
   }
 }

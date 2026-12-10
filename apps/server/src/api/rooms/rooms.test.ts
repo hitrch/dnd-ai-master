@@ -3,6 +3,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
   GUARDS_METADATA,
+  HTTP_CODE_METADATA,
   METHOD_METADATA,
   PATH_METADATA,
   ROUTE_ARGS_METADATA,
@@ -461,6 +462,7 @@ function renameService(options: { user?: User | null; room?: Room | null } = {})
       : options.room
   const finds: FindOneOptions<Room>[] = []
   const updates: UpdateCall[] = []
+  const deletes: FindOptionsWhere<Room>[] = []
   const lookups: string[] = []
   const roomRepository = {
     findOne: async (findOptions: FindOneOptions<Room>) => {
@@ -470,6 +472,10 @@ function renameService(options: { user?: User | null; room?: Room | null } = {})
     update: async (where: FindOptionsWhere<Room>, values: Record<string, unknown>) => {
       updates.push([where, values])
       return { affected: 1, raw: [], generatedMaps: [] }
+    },
+    delete: async (where: FindOptionsWhere<Room>) => {
+      deletes.push(where)
+      return { affected: 1, raw: [] }
     },
   } as unknown as Repository<Room>
   const usersService = {
@@ -487,6 +493,7 @@ function renameService(options: { user?: User | null; room?: Room | null } = {})
     ),
     finds,
     updates,
+    deletes,
     lookups,
   }
 }
@@ -623,4 +630,98 @@ test("RoomsController.updateRoom: passes current user, room id and body to the s
 
   assert.deepEqual(received, [[ownerId, roomId, { name: "Пещера" }]])
   assert.equal(result, response)
+})
+
+// --- DELETE /rooms/:id ---
+
+test("RoomsService.deleteRoomById: the owner deletes the room by its id, nothing is returned", async () => {
+  const { service, deletes, updates, finds } = renameService()
+
+  assert.equal(await service.deleteRoomById(ownerId, roomId), undefined)
+
+  assert.deepEqual(deletes, [{ id: roomId }])
+  assert.deepEqual(updates, [])
+  assert.deepEqual(finds[0]?.where, { id: roomId })
+  assert.equal(
+    (finds[0]?.select as Record<string, unknown> | undefined)?.gameState,
+    undefined,
+    "game state must not be read",
+  )
+})
+
+test("RoomsService.deleteRoomById: not the owner -> 403, nothing deleted", async () => {
+  const { service, deletes } = renameService()
+
+  await assert.rejects(service.deleteRoomById(strangerId, roomId), (error: unknown) => {
+    assert.ok(error instanceof ForbiddenException, "expected ForbiddenException")
+    assert.equal(error.getStatus(), 403)
+    return true
+  })
+  assert.deepEqual(deletes, [])
+})
+
+test("RoomsService.deleteRoomById: unknown (or already deleted) room -> 404, nothing deleted", async () => {
+  const { service, deletes } = renameService({ room: null })
+
+  await assert.rejects(service.deleteRoomById(ownerId, roomId), (error: unknown) => {
+    assert.ok(error instanceof NotFoundException, "expected NotFoundException")
+    assert.equal(error.getStatus(), 404)
+    return true
+  })
+  assert.deepEqual(deletes, [])
+})
+
+test("RoomsService.deleteRoomById: user no longer exists -> 401 before the room is read", async () => {
+  const { service, finds, deletes, lookups } = renameService({ user: null })
+
+  await assert.rejects(service.deleteRoomById(ownerId, roomId), (error: unknown) => {
+    assert.ok(error instanceof UnauthorizedException, "expected UnauthorizedException")
+    assert.equal(error.message, INVALID_ACCESS_TOKEN)
+    return true
+  })
+  assert.deepEqual(lookups, [ownerId])
+  assert.deepEqual(finds, [])
+  assert.deepEqual(deletes, [])
+})
+
+test("RoomsController.deleteRoomById: DELETE /rooms/:id, 204, :id via UuidPipe, Swagger codes", () => {
+  const handler = RoomsController.prototype.deleteRoomById
+
+  assert.equal(Reflect.getMetadata(METHOD_METADATA, handler), RequestMethod.DELETE)
+  assert.equal(Reflect.getMetadata(PATH_METADATA, handler), ":id")
+  assert.equal(Reflect.getMetadata(HTTP_CODE_METADATA, handler), 204)
+  assert.equal(Reflect.getMetadata(IS_PUBLIC_KEY, handler), undefined)
+
+  const args = Object.values(
+    Reflect.getMetadata(ROUTE_ARGS_METADATA, RoomsController, "deleteRoomById") as Record<
+      string,
+      { index: number; data: unknown; pipes: unknown[] }
+    >,
+  )
+  assert.deepEqual(args.find((arg) => arg.data === "id")?.pipes, [UuidPipe])
+
+  const responses = Reflect.getMetadata(API_RESPONSE, handler) as Record<string, unknown>
+  assert.deepEqual(Object.keys(responses).sort(), ["204", "400", "401", "403", "404"])
+  const params = Reflect.getMetadata(API_PARAMETERS, handler) as {
+    name: string
+    schema?: { format?: string }
+  }[]
+  assert.equal(params.find((p) => p.name === "id")?.schema?.format, "uuid")
+})
+
+test("RoomsController.deleteRoomById: waits for the service, so its errors reach Nest", async () => {
+  const received: unknown[] = []
+  const service = {
+    deleteRoomById: async (...args: unknown[]) => {
+      received.push(args)
+      await Promise.resolve()
+      throw new NotFoundException("Room not found")
+    },
+  } as unknown as RoomsService
+
+  await assert.rejects(
+    new RoomsController(service).deleteRoomById(ownerId, roomId),
+    NotFoundException,
+  )
+  assert.deepEqual(received, [[ownerId, roomId]])
 })
