@@ -41,3 +41,15 @@ export const UpdateUserRoleBodySchema = z.object({
   role: UserRoleSchema,
 })
 export type UpdateUserRoleBody = z.infer<typeof UpdateUserRoleBodySchema>
+
+export const RoomCreateBodySchema = z.object({
+  name: z.string().trim().min(1).max(100),
+})
+export type RoomCreateBody = z.infer<typeof RoomCreateBodySchema>
+
+export const RoomCreateResponseSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  createdAt: z.iso.datetime(),
+})
+export type RoomCreateResponse = z.infer<typeof RoomCreateResponseSchema>
