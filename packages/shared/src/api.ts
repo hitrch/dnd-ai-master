@@ -33,9 +33,7 @@ export const ManagedUserSchema = z.object({
   createdAt: z.iso.datetime(),
 })
 export type ManagedUser = z.infer<typeof ManagedUserSchema>
-
 export const ManagedUsersResponseSchema = z.array(ManagedUserSchema)
-export type ManagedUsersResponse = z.infer<typeof ManagedUsersResponseSchema>
 
 export const UpdateUserRoleBodySchema = z.object({
   role: UserRoleSchema,
@@ -47,9 +45,10 @@ export const RoomCreateBodySchema = z.object({
 })
 export type RoomCreateBody = z.infer<typeof RoomCreateBodySchema>
 
-export const RoomCreateResponseSchema = z.object({
+export const RoomResponseSchema = z.object({
   id: z.uuid(),
   name: z.string(),
   createdAt: z.iso.datetime(),
 })
-export type RoomCreateResponse = z.infer<typeof RoomCreateResponseSchema>
+export type RoomResponse = z.infer<typeof RoomResponseSchema>
+export const RoomsResponseSchema = z.array(RoomResponseSchema)

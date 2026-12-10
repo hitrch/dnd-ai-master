@@ -8,8 +8,13 @@ import {
   ROUTE_ARGS_METADATA,
 } from "@nestjs/common/constants.js"
 import { RequestMethod, UnauthorizedException } from "@nestjs/common"
-import { RoomCreateBodySchema, RoomCreateResponseSchema, GameStateSchema } from "@dnd/shared"
-import type { DataSource, EntityManager, EntityTarget } from "typeorm"
+import {
+  RoomsResponseSchema,
+  RoomCreateBodySchema,
+  RoomResponseSchema,
+  GameStateSchema,
+} from "@dnd/shared"
+import type { DataSource, EntityManager, EntityTarget, FindManyOptions, Repository } from "typeorm"
 import type { UsersService } from "../users/users.service.js"
 import type { User } from "../users/user.entity.js"
 import { INVALID_ACCESS_TOKEN } from "../auth/guard/guard.types.js"
@@ -95,7 +100,8 @@ function createService(options: { user?: User | null; failMember?: boolean } = {
   } as unknown as UsersService
 
   return {
-    service: new RoomsService(dataSource, usersService),
+    // createRoom works only through the transaction's manager, never through the injected repository.
+    service: new RoomsService(dataSource, usersService, {} as Repository<RoomMember>),
     rooms,
     members,
     ops,
@@ -130,12 +136,12 @@ test("RoomCreateBodySchema: name is required and must be a string; other fields 
   })
 })
 
-test("RoomCreateResponseSchema: createdAt is an ISO string, not a Date", () => {
+test("RoomResponseSchema: createdAt is an ISO string, not a Date", () => {
   const valid = { id: roomId, name: "Таверна", createdAt: createdAt.toISOString() }
 
-  assert.equal(RoomCreateResponseSchema.safeParse(valid).success, true)
-  assert.equal(RoomCreateResponseSchema.safeParse({ ...valid, createdAt }).success, false)
-  assert.equal(RoomCreateResponseSchema.safeParse({ ...valid, id: "abc" }).success, false)
+  assert.equal(RoomResponseSchema.safeParse(valid).success, true)
+  assert.equal(RoomResponseSchema.safeParse({ ...valid, createdAt }).success, false)
+  assert.equal(RoomResponseSchema.safeParse({ ...valid, id: "abc" }).success, false)
 })
 
 // --- RoomsService.createRoom ---
@@ -180,7 +186,7 @@ test("RoomsService.createRoom: returns exactly id, name, createdAt as the client
     name: "Таверна",
     createdAt: "2026-12-10T12:00:00.000Z",
   })
-  assert.equal(RoomCreateResponseSchema.safeParse(result).success, true)
+  assert.equal(RoomResponseSchema.safeParse(result).success, true)
   assert.deepEqual(JSON.parse(JSON.stringify(result)), result, "survives JSON unchanged")
 })
 
@@ -279,4 +285,123 @@ test("RoomsController.createRoom: Swagger documents 201, 400 and 401", () => {
   ) as Record<string, unknown>
 
   assert.deepEqual(Object.keys(responses).sort(), ["201", "400", "401"])
+})
+
+// --- GET /rooms ---
+
+const otherRoomId = "22222222-2222-4222-8222-222222222222"
+
+function member(id: string, name: string, created: string): RoomMember {
+  return {
+    roomId: id,
+    userId: ownerId,
+    joinedAt: new Date("2026-12-10T13:00:00.000Z"),
+    room: {
+      id,
+      name,
+      ownerId: "33333333-3333-4333-8333-333333333333",
+      hasGameStarted: false,
+      setting: null,
+      gameState: { secret: "must not leak" },
+      createdAt: new Date(created),
+    } as unknown as Room,
+  } as RoomMember
+}
+
+// Fake RoomMember repository: returns the given rows in the given order (the database sorts)
+// and records every find options object.
+function listService(options: { user?: User | null; rows?: RoomMember[] } = {}) {
+  const finds: FindManyOptions<RoomMember>[] = []
+  const repository = {
+    find: async (findOptions: FindManyOptions<RoomMember>) => {
+      finds.push(findOptions)
+      return options.rows ?? []
+    },
+  } as unknown as Repository<RoomMember>
+  const usersService = {
+    findUserById: async () => (options.user === undefined ? owner : options.user),
+  } as unknown as UsersService
+  return { service: new RoomsService({} as DataSource, usersService, repository), finds }
+}
+
+test("RoomsService.getRoomsForUserId: room ids, not the member's user id; exactly id, name, createdAt", async () => {
+  const { service } = listService({
+    rows: [
+      member(otherRoomId, "Вторая", "2026-12-10T12:00:00.000Z"),
+      member(roomId, "Первая", "2026-12-09T12:00:00.000Z"),
+    ],
+  })
+
+  const result = await service.getRoomsForUserId(ownerId)
+
+  assert.deepEqual(result, [
+    { id: otherRoomId, name: "Вторая", createdAt: "2026-12-10T12:00:00.000Z" },
+    { id: roomId, name: "Первая", createdAt: "2026-12-09T12:00:00.000Z" },
+  ])
+  assert.equal(RoomsResponseSchema.safeParse(result).success, true)
+  assert.ok(!JSON.stringify(result).includes("must not leak"), "game state must not leak")
+})
+
+test("RoomsService.getRoomsForUserId: searches memberships of the token's user, newest room first, id breaks ties", async () => {
+  const { service, finds } = listService()
+
+  await service.getRoomsForUserId(ownerId)
+
+  assert.equal(finds.length, 1, "one query for the whole list")
+  const [find] = finds
+  assert.deepEqual(find?.where, { userId: ownerId })
+  assert.deepEqual(find?.order, { room: { createdAt: "DESC", id: "DESC" } })
+  assert.deepEqual(
+    Object.keys(find?.order?.room ?? {}),
+    ["createdAt", "id"],
+    "createdAt is the first key",
+  )
+})
+
+test("RoomsService.getRoomsForUserId: no memberships -> empty list, not an error", async () => {
+  const { service } = listService({ rows: [] })
+
+  assert.deepEqual(await service.getRoomsForUserId(ownerId), [])
+})
+
+test("RoomsService.getRoomsForUserId: user no longer exists -> 401 before the room query", async () => {
+  const { service, finds } = listService({ user: null })
+
+  await assert.rejects(service.getRoomsForUserId(ownerId), (error: unknown) => {
+    assert.ok(error instanceof UnauthorizedException, "expected UnauthorizedException")
+    assert.equal(error.message, INVALID_ACCESS_TOKEN)
+    return true
+  })
+  assert.equal(finds.length, 0)
+})
+
+test("RoomsResponseSchema: accepts an empty list, rejects a Date createdAt", () => {
+  assert.equal(RoomsResponseSchema.safeParse([]).success, true)
+  assert.equal(
+    RoomsResponseSchema.safeParse([{ id: roomId, name: "Таверна", createdAt }]).success,
+    false,
+  )
+})
+
+test("RoomsController.getRoomsForUserId: GET /rooms, protected, Swagger documents 200 and 401", () => {
+  const handler = RoomsController.prototype.getRoomsForUserId
+
+  assert.equal(Reflect.getMetadata(METHOD_METADATA, handler), RequestMethod.GET)
+  assert.equal(Reflect.getMetadata(PATH_METADATA, handler), "/")
+  assert.equal(Reflect.getMetadata(IS_PUBLIC_KEY, handler), undefined)
+  const responses = Reflect.getMetadata(API_RESPONSE, handler) as Record<string, unknown>
+  assert.deepEqual(Object.keys(responses).sort(), ["200", "401"])
+})
+
+test("RoomsController.getRoomsForUserId: passes the current user, returns the service result", async () => {
+  const received: unknown[] = []
+  const service = {
+    getRoomsForUserId: async (...args: unknown[]) => {
+      received.push(args)
+      return []
+    },
+  } as unknown as RoomsService
+
+  assert.deepEqual(await new RoomsController(service).getRoomsForUserId(ownerId), [])
+  assert.deepEqual(received, [[ownerId]])
 })

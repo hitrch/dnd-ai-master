@@ -1,20 +1,22 @@
 import { Injectable, UnauthorizedException } from "@nestjs/common"
-import { type RoomCreateBody, type RoomCreateResponse } from "@dnd/shared"
-import { DataSource } from "typeorm"
+import { type RoomCreateBody, type RoomResponse } from "@dnd/shared"
+import { DataSource, type Repository } from "typeorm"
 import { UsersService } from "../users/users.service.js"
 import { Room } from "./room.entity.js"
 import { RoomMember } from "./room-member.entity.js"
 import { createInitialState } from "../../engine/initialState.js"
 import { INVALID_ACCESS_TOKEN } from "../auth/guard/guard.types.js"
+import { InjectRepository } from "@nestjs/typeorm"
 
 @Injectable()
 export class RoomsService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly usersService: UsersService,
+    @InjectRepository(RoomMember) private readonly roomMemberRepository: Repository<RoomMember>,
   ) {}
 
-  async createRoom(ownerId: string, data: RoomCreateBody): Promise<RoomCreateResponse> {
+  async createRoom(ownerId: string, data: RoomCreateBody): Promise<RoomResponse> {
     const owner = await this.usersService.findUserById(ownerId)
     if (!owner) throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
 
@@ -37,5 +39,23 @@ export class RoomsService {
         createdAt: createRoomResult.createdAt.toISOString(),
       }
     })
+  }
+
+  async getRoomsForUserId(userId: string): Promise<RoomResponse[]> {
+    const user = await this.usersService.findUserById(userId)
+    if (!user) throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
+
+    return (
+      await this.roomMemberRepository.find({
+        where: { userId: user.id },
+        relations: { room: true },
+        select: { room: { id: true, name: true, createdAt: true } },
+        order: { room: { createdAt: "DESC", id: "DESC" } },
+      })
+    ).map((roomMember) => ({
+      id: roomMember.room.id,
+      name: roomMember.room.name,
+      createdAt: roomMember.room.createdAt.toISOString(),
+    }))
   }
 }

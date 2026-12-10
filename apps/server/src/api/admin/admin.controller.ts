@@ -27,7 +27,6 @@ import { RolesGuard } from "./guard/roles.guard.js"
 import {
   type ManagedUser,
   ManagedUserSchema,
-  type ManagedUsersResponse,
   ManagedUsersResponseSchema,
   type UpdateUserRoleBody,
   UpdateUserRoleBodySchema,
@@ -52,7 +51,7 @@ export class AdminController {
     schema: zodToOpenApiSchema(ManagedUsersResponseSchema),
     description: "List of users retrieved",
   })
-  async getUsers(): Promise<ManagedUsersResponse> {
+  async getUsers(): Promise<ManagedUser[]> {
     return this.adminService.getUsers()
   }
 
