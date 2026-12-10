@@ -7,14 +7,30 @@ import {
   PATH_METADATA,
   ROUTE_ARGS_METADATA,
 } from "@nestjs/common/constants.js"
-import { RequestMethod, UnauthorizedException } from "@nestjs/common"
+import {
+  ForbiddenException,
+  NotFoundException,
+  RequestMethod,
+  UnauthorizedException,
+} from "@nestjs/common"
 import {
   RoomsResponseSchema,
   RoomCreateBodySchema,
+  RoomNameSchema,
   RoomResponseSchema,
+  RoomUpdateBodySchema,
   GameStateSchema,
 } from "@dnd/shared"
-import type { DataSource, EntityManager, EntityTarget, FindManyOptions, Repository } from "typeorm"
+import type {
+  DataSource,
+  EntityManager,
+  EntityTarget,
+  FindManyOptions,
+  FindOneOptions,
+  FindOptionsWhere,
+  Repository,
+} from "typeorm"
+import { UuidPipe } from "../common/uuid.pipe.js"
 import type { UsersService } from "../users/users.service.js"
 import type { User } from "../users/user.entity.js"
 import { INVALID_ACCESS_TOKEN } from "../auth/guard/guard.types.js"
@@ -100,8 +116,13 @@ function createService(options: { user?: User | null; failMember?: boolean } = {
   } as unknown as UsersService
 
   return {
-    // createRoom works only through the transaction's manager, never through the injected repository.
-    service: new RoomsService(dataSource, usersService, {} as Repository<RoomMember>),
+    // createRoom works only through the transaction's manager, never through the injected repositories.
+    service: new RoomsService(
+      dataSource,
+      usersService,
+      {} as Repository<RoomMember>,
+      {} as Repository<Room>,
+    ),
     rooms,
     members,
     ops,
@@ -277,6 +298,7 @@ test("RoomsController.createRoom: passes the current user and the body, returns 
 
 // @nestjs/swagger does not export its metadata keys (DECORATORS lives under dist/, closed by "exports").
 const API_RESPONSE = "swagger/apiResponse"
+const API_PARAMETERS = "swagger/apiParameters"
 
 test("RoomsController.createRoom: Swagger documents 201, 400 and 401", () => {
   const responses = Reflect.getMetadata(
@@ -321,7 +343,10 @@ function listService(options: { user?: User | null; rows?: RoomMember[] } = {}) 
   const usersService = {
     findUserById: async () => (options.user === undefined ? owner : options.user),
   } as unknown as UsersService
-  return { service: new RoomsService({} as DataSource, usersService, repository), finds }
+  return {
+    service: new RoomsService({} as DataSource, usersService, repository, {} as Repository<Room>),
+    finds,
+  }
 }
 
 test("RoomsService.getRoomsForUserId: room ids, not the member's user id; exactly id, name, createdAt", async () => {
@@ -404,4 +429,198 @@ test("RoomsController.getRoomsForUserId: passes the current user, returns the se
 
   assert.deepEqual(await new RoomsController(service).getRoomsForUserId(ownerId), [])
   assert.deepEqual(received, [[ownerId]])
+})
+
+// --- PATCH /rooms/:id ---
+
+const strangerId = "44444444-4444-4444-8444-444444444444"
+
+test("RoomNameSchema: one rule for room names: trim, then 1..100", () => {
+  assert.equal(RoomNameSchema.parse("  Таверна  "), "Таверна")
+  assert.equal(RoomNameSchema.safeParse("   ").success, false)
+  assert.equal(RoomNameSchema.safeParse("x".repeat(100)).success, true)
+  assert.equal(RoomNameSchema.safeParse("x".repeat(101)).success, false)
+})
+
+test("RoomUpdateBodySchema: same name rule as creation, other fields are stripped", () => {
+  assert.deepEqual(RoomUpdateBodySchema.parse({ name: " Пещера ", ownerId: strangerId }), {
+    name: "Пещера",
+  })
+  assert.equal(RoomUpdateBodySchema.safeParse({}).success, false)
+  assert.equal(RoomUpdateBodySchema.safeParse({ name: "   " }).success, false)
+  assert.equal(RoomUpdateBodySchema.safeParse({ name: "x".repeat(101) }).success, false)
+})
+
+type UpdateCall = [where: FindOptionsWhere<Room>, values: Record<string, unknown>]
+
+// Fake Room repository: one stored room (or none); records findOne options and update calls.
+function renameService(options: { user?: User | null; room?: Room | null } = {}) {
+  const stored =
+    options.room === undefined
+      ? ({ id: roomId, ownerId, createdAt, name: "Таверна" } as Room)
+      : options.room
+  const finds: FindOneOptions<Room>[] = []
+  const updates: UpdateCall[] = []
+  const lookups: string[] = []
+  const roomRepository = {
+    findOne: async (findOptions: FindOneOptions<Room>) => {
+      finds.push(findOptions)
+      return stored
+    },
+    update: async (where: FindOptionsWhere<Room>, values: Record<string, unknown>) => {
+      updates.push([where, values])
+      return { affected: 1, raw: [], generatedMaps: [] }
+    },
+  } as unknown as Repository<Room>
+  const usersService = {
+    findUserById: async (id: string) => {
+      lookups.push(id)
+      return options.user === undefined ? owner : options.user
+    },
+  } as unknown as UsersService
+  return {
+    service: new RoomsService(
+      {} as DataSource,
+      usersService,
+      {} as Repository<RoomMember>,
+      roomRepository,
+    ),
+    finds,
+    updates,
+    lookups,
+  }
+}
+
+test("RoomsService.updateRoom: the owner renames; only the name is written; the response has the new name", async () => {
+  const { service, updates } = renameService()
+
+  const result = await service.updateRoom(ownerId, roomId, { name: "Подземелье" })
+
+  assert.deepEqual(updates, [[{ id: roomId }, { name: "Подземелье" }]])
+  assert.deepEqual(result, {
+    id: roomId,
+    name: "Подземелье",
+    createdAt: "2026-12-10T12:00:00.000Z",
+  })
+  assert.equal(RoomResponseSchema.safeParse(result).success, true)
+})
+
+test("RoomsService.updateRoom: the same name again is not an error", async () => {
+  const { service, updates } = renameService()
+
+  const result = await service.updateRoom(ownerId, roomId, { name: "Таверна" })
+
+  assert.equal(result.name, "Таверна")
+  assert.equal(updates.length, 1)
+})
+
+test("RoomsService.updateRoom: looks the room up by the path id without loading the game state", async () => {
+  const { service, finds, lookups } = renameService()
+
+  await service.updateRoom(ownerId, roomId, { name: "Подземелье" })
+
+  assert.deepEqual(lookups, [ownerId], "the user comes from the token")
+  assert.equal(finds.length, 1)
+  assert.deepEqual(finds[0]?.where, { id: roomId })
+  const select = finds[0]?.select as Record<string, unknown> | undefined
+  assert.ok(select, "columns must be selected explicitly")
+  assert.equal(select.gameState, undefined, "game state must not be read")
+  assert.equal(select.setting, undefined)
+  for (const column of ["id", "ownerId", "createdAt"]) {
+    assert.equal(select[column], true, `${column} is needed`)
+  }
+})
+
+test("RoomsService.updateRoom: not the owner -> 403, nothing written", async () => {
+  const { service, updates } = renameService()
+
+  await assert.rejects(
+    service.updateRoom(strangerId, roomId, { name: "Захват" }),
+    (error: unknown) => {
+      assert.ok(error instanceof ForbiddenException, "expected ForbiddenException")
+      assert.equal(error.getStatus(), 403)
+      return true
+    },
+  )
+  assert.deepEqual(updates, [])
+})
+
+test("RoomsService.updateRoom: unknown room -> 404, nothing written", async () => {
+  const { service, updates } = renameService({ room: null })
+
+  await assert.rejects(service.updateRoom(ownerId, roomId, { name: "Нет" }), (error: unknown) => {
+    assert.ok(error instanceof NotFoundException, "expected NotFoundException")
+    assert.equal(error.getStatus(), 404)
+    return true
+  })
+  assert.deepEqual(updates, [])
+})
+
+test("RoomsService.updateRoom: user no longer exists -> 401 before the room is read", async () => {
+  const { service, finds, updates } = renameService({ user: null })
+
+  await assert.rejects(service.updateRoom(ownerId, roomId, { name: "Нет" }), (error: unknown) => {
+    assert.ok(error instanceof UnauthorizedException, "expected UnauthorizedException")
+    assert.equal(error.message, INVALID_ACCESS_TOKEN)
+    return true
+  })
+  assert.deepEqual(finds, [])
+  assert.deepEqual(updates, [])
+})
+
+test("RoomsController.updateRoom: PATCH /rooms/:id, :id via UuidPipe, body via RoomUpdateBodySchema", () => {
+  const handler = RoomsController.prototype.updateRoom
+
+  assert.equal(Reflect.getMetadata(METHOD_METADATA, handler), RequestMethod.PATCH)
+  assert.equal(Reflect.getMetadata(PATH_METADATA, handler), ":id")
+  assert.equal(Reflect.getMetadata(IS_PUBLIC_KEY, handler), undefined)
+
+  const args = Object.values(
+    Reflect.getMetadata(ROUTE_ARGS_METADATA, RoomsController, "updateRoom") as Record<
+      string,
+      { index: number; data: unknown; pipes: unknown[] }
+    >,
+  )
+  const idArg = args.find((arg) => arg.data === "id")
+  assert.ok(idArg, "the id path param must be bound with @Param('id')")
+  assert.deepEqual(idArg.pipes, [UuidPipe])
+
+  const bodyPipe = args
+    .flatMap((arg) => arg.pipes)
+    .find((pipe) => pipe instanceof ZodValidationPipe)
+  assert.ok(
+    bodyPipe instanceof ZodValidationPipe,
+    "the body must be validated by ZodValidationPipe",
+  )
+  assert.deepEqual(bodyPipe.transform({ name: " Пещера " }), { name: "Пещера" })
+  assert.throws(() => bodyPipe.transform({ name: "   " }))
+})
+
+test("RoomsController.updateRoom: Swagger documents :id as a UUID and 200, 400, 401, 403, 404", () => {
+  const handler = RoomsController.prototype.updateRoom
+
+  const responses = Reflect.getMetadata(API_RESPONSE, handler) as Record<string, unknown>
+  assert.deepEqual(Object.keys(responses).sort(), ["200", "400", "401", "403", "404"])
+
+  const params = Reflect.getMetadata(API_PARAMETERS, handler) as {
+    name: string
+    schema?: { format?: string }
+  }[]
+  assert.equal(params.find((p) => p.name === "id")?.schema?.format, "uuid")
+})
+
+test("RoomsController.updateRoom: passes current user, room id and body to the service in that order", async () => {
+  const received: unknown[] = []
+  const response = { id: roomId, name: "Пещера", createdAt: createdAt.toISOString() }
+  const service = {
+    updateRoom: async (...args: unknown[]) => {
+      received.push(args)
+      return response
+    },
+  } as unknown as RoomsService
+
+  const result = await new RoomsController(service).updateRoom(ownerId, roomId, { name: "Пещера" })
+
+  assert.deepEqual(received, [[ownerId, roomId, { name: "Пещера" }]])
+  assert.equal(result, response)
 })

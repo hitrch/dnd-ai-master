@@ -40,10 +40,17 @@ export const UpdateUserRoleBodySchema = z.object({
 })
 export type UpdateUserRoleBody = z.infer<typeof UpdateUserRoleBodySchema>
 
+export const RoomNameSchema = z.string().trim().min(1).max(100)
+
 export const RoomCreateBodySchema = z.object({
-  name: z.string().trim().min(1).max(100),
+  name: RoomNameSchema,
 })
 export type RoomCreateBody = z.infer<typeof RoomCreateBodySchema>
+
+export const RoomUpdateBodySchema = z.object({
+  name: RoomNameSchema,
+})
+export type RoomUpdateBody = z.infer<typeof RoomUpdateBodySchema>
 
 export const RoomResponseSchema = z.object({
   id: z.uuid(),

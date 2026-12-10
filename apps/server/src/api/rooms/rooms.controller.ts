@@ -1,21 +1,28 @@
-import { Body, Controller, Get, Post } from "@nestjs/common"
+import { Body, Controller, Get, Param, Patch, Post } from "@nestjs/common"
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js"
 import {
   RoomsResponseSchema,
   type RoomCreateBody,
   RoomCreateBodySchema,
   RoomResponseSchema,
+  type RoomUpdateBody,
+  RoomUpdateBodySchema,
+  type RoomResponse,
 } from "@dnd/shared"
 import { CurrentUser } from "../auth/guard/current-user.decorator.js"
 import {
   ApiBadRequestResponse,
   ApiBody,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
+  ApiNotFoundResponse,
   ApiOkResponse,
+  ApiParam,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger"
 import { zodToOpenApiSchema } from "../common/zod-to-open-api-schema.js"
 import { RoomsService } from "./rooms.service.js"
+import { UuidPipe, UuidSchema } from "../common/uuid.pipe.js"
 
 @Controller("rooms")
 export class RoomsController {
@@ -32,7 +39,7 @@ export class RoomsController {
   async createRoom(
     @Body(new ZodValidationPipe(RoomCreateBodySchema)) body: RoomCreateBody,
     @CurrentUser() ownerId: string,
-  ) {
+  ): Promise<RoomResponse> {
     return this.roomsService.createRoom(ownerId, body)
   }
 
@@ -42,7 +49,26 @@ export class RoomsController {
     description: "Rooms for user",
   })
   @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
-  async getRoomsForUserId(@CurrentUser() userId: string) {
+  async getRoomsForUserId(@CurrentUser() userId: string): Promise<RoomResponse[]> {
     return this.roomsService.getRoomsForUserId(userId)
+  }
+
+  @Patch(":id")
+  @ApiParam({ name: "id", schema: zodToOpenApiSchema(UuidSchema) })
+  @ApiBody({ schema: zodToOpenApiSchema(RoomUpdateBodySchema) })
+  @ApiOkResponse({
+    schema: zodToOpenApiSchema(RoomResponseSchema),
+    description: "Room updated",
+  })
+  @ApiBadRequestResponse({ description: "Invalid id or request body" })
+  @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
+  @ApiForbiddenResponse({ description: "Only the room owner can rename the room" })
+  @ApiNotFoundResponse({ description: "Room not found" })
+  async updateRoom(
+    @CurrentUser() userId: string,
+    @Param("id", UuidPipe) roomId: string,
+    @Body(new ZodValidationPipe(RoomUpdateBodySchema)) body: RoomUpdateBody,
+  ): Promise<RoomResponse> {
+    return this.roomsService.updateRoom(userId, roomId, body)
   }
 }

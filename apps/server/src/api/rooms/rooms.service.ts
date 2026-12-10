@@ -1,5 +1,10 @@
-import { Injectable, UnauthorizedException } from "@nestjs/common"
-import { type RoomCreateBody, type RoomResponse } from "@dnd/shared"
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from "@nestjs/common"
+import { type RoomCreateBody, type RoomResponse, type RoomUpdateBody } from "@dnd/shared"
 import { DataSource, type Repository } from "typeorm"
 import { UsersService } from "../users/users.service.js"
 import { Room } from "./room.entity.js"
@@ -14,6 +19,7 @@ export class RoomsService {
     private readonly dataSource: DataSource,
     private readonly usersService: UsersService,
     @InjectRepository(RoomMember) private readonly roomMemberRepository: Repository<RoomMember>,
+    @InjectRepository(Room) private readonly roomRepository: Repository<Room>,
   ) {}
 
   async createRoom(ownerId: string, data: RoomCreateBody): Promise<RoomResponse> {
@@ -57,5 +63,28 @@ export class RoomsService {
       name: roomMember.room.name,
       createdAt: roomMember.room.createdAt.toISOString(),
     }))
+  }
+
+  async updateRoom(
+    currentUserId: string,
+    roomId: string,
+    roomInfo: RoomUpdateBody,
+  ): Promise<RoomResponse> {
+    const user = await this.usersService.findUserById(currentUserId)
+    if (!user) throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
+
+    const room = await this.roomRepository.findOne({
+      where: { id: roomId },
+      select: { id: true, ownerId: true, createdAt: true },
+    })
+    if (!room) throw new NotFoundException("Room not found")
+    if (room.ownerId !== currentUserId) throw new ForbiddenException("Not the owner of the room")
+
+    await this.roomRepository.update({ id: roomId }, { name: roomInfo.name })
+    return {
+      id: room.id,
+      name: roomInfo.name,
+      createdAt: room.createdAt.toISOString(),
+    }
   }
 }
