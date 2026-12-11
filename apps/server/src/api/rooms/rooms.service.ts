@@ -1,10 +1,17 @@
 import {
+  ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common"
-import { type RoomCreateBody, type RoomResponse, type RoomUpdateBody } from "@dnd/shared"
+import {
+  type InvitationResponse,
+  type RoomCreateBody,
+  type RoomResponse,
+  type RoomUpdateBody,
+} from "@dnd/shared"
 import { DataSource, type Repository } from "typeorm"
 import { UsersService } from "../users/users.service.js"
 import { Room } from "./room.entity.js"
@@ -12,14 +19,19 @@ import { RoomMember } from "./room-member.entity.js"
 import { createInitialState } from "../../engine/initialState.js"
 import { INVALID_ACCESS_TOKEN } from "../auth/guard/guard.types.js"
 import { InjectRepository } from "@nestjs/typeorm"
+import { Invitation } from "./invitation.entity.js"
+import { processPostgresError } from "../common/utils/postgres-errors.js"
 
 @Injectable()
 export class RoomsService {
+  private readonly logger = new Logger(RoomsService.name)
+
   constructor(
     private readonly dataSource: DataSource,
     private readonly usersService: UsersService,
     @InjectRepository(RoomMember) private readonly roomMemberRepository: Repository<RoomMember>,
     @InjectRepository(Room) private readonly roomRepository: Repository<Room>,
+    @InjectRepository(Invitation) private readonly invitationRepository: Repository<Invitation>,
   ) {}
 
   async createRoom(ownerId: string, data: RoomCreateBody): Promise<RoomResponse> {
@@ -90,15 +102,50 @@ export class RoomsService {
     await this.roomRepository.delete({ id: roomId })
   }
 
+  async inviteToRoom(
+    ownerId: string,
+    roomId: string,
+    targetId: string,
+  ): Promise<InvitationResponse> {
+    const owner = await this.usersService.findUserById(ownerId)
+    if (!owner) throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
+
+    const room = await this.getOwnedRoom(ownerId, roomId)
+    if (room.hasGameStarted) throw new ConflictException("The game has already started")
+
+    const target = await this.usersService.findUserById(targetId)
+    if (!target) throw new NotFoundException("User not found")
+
+    const isMember = await this.roomMemberRepository.exists({ where: { roomId, userId: targetId } })
+    if (isMember) throw new ConflictException("The user is already a member of the room")
+
+    try {
+      const createResult = await this.invitationRepository.save({ roomId, userId: targetId })
+      return {
+        id: createResult.id,
+        roomId,
+        userId: targetId,
+        createdAt: createResult.createdAt.toISOString(),
+      }
+    } catch (e) {
+      throw processPostgresError(
+        e,
+        this.logger,
+        "Failed to create invitation",
+        "Invitation already exists",
+      )
+    }
+  }
+
   // The room if the user owns it; throws 404 if there is no such room, 403 if the user is not the owner.
   // Only the selected columns are loaded: the return type lists them so that nothing else is read by mistake.
   private async getOwnedRoom(
     userId: string,
     roomId: string,
-  ): Promise<Pick<Room, "id" | "ownerId" | "createdAt">> {
+  ): Promise<Pick<Room, "id" | "ownerId" | "createdAt" | "hasGameStarted">> {
     const room = await this.roomRepository.findOne({
       where: { id: roomId },
-      select: { id: true, ownerId: true, createdAt: true },
+      select: { id: true, ownerId: true, createdAt: true, hasGameStarted: true },
     })
     if (!room) throw new NotFoundException("Room not found")
     if (room.ownerId !== userId) throw new ForbiddenException("Not the owner of the room")

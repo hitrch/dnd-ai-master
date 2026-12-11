@@ -15,7 +15,7 @@ import {
   UpdateUserRoleBodySchema,
   type UserRole,
 } from "@dnd/shared"
-import { UuidPipe } from "../common/uuid.pipe.js"
+import { UuidPipe } from "../common/pipes/uuid.pipe.js"
 import type { DataSource, EntityManager } from "typeorm"
 import type { UsersService } from "../users/users.service.js"
 import type { SessionsService } from "../auth/sessions/sessions.service.js"

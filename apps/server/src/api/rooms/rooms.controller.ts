@@ -9,7 +9,7 @@ import {
   Patch,
   Post,
 } from "@nestjs/common"
-import { ZodValidationPipe } from "../common/zod-validation.pipe.js"
+import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js"
 import {
   RoomsResponseSchema,
   type RoomCreateBody,
@@ -18,11 +18,16 @@ import {
   type RoomUpdateBody,
   RoomUpdateBodySchema,
   type RoomResponse,
+  InvitationResponseSchema,
+  InvitationCreateBodySchema,
+  type InvitationCreateBody,
+  type InvitationResponse,
 } from "@dnd/shared"
 import { CurrentUser } from "../auth/guard/current-user.decorator.js"
 import {
   ApiBadRequestResponse,
   ApiBody,
+  ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiNoContentResponse,
@@ -31,9 +36,9 @@ import {
   ApiParam,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger"
-import { zodToOpenApiSchema } from "../common/zod-to-open-api-schema.js"
+import { zodToOpenApiSchema } from "../common/utils/zod-to-open-api-schema.js"
 import { RoomsService } from "./rooms.service.js"
-import { UuidPipe, UuidSchema } from "../common/uuid.pipe.js"
+import { UuidPipe, UuidSchema } from "../common/pipes/uuid.pipe.js"
 
 @Controller("rooms")
 export class RoomsController {
@@ -98,5 +103,28 @@ export class RoomsController {
     @Param("id", UuidPipe) roomId: string,
   ): Promise<void> {
     await this.roomsService.deleteRoomById(userId, roomId)
+  }
+
+  @Post(":id/invitations")
+  @ApiParam({ name: "id", schema: zodToOpenApiSchema(UuidSchema) })
+  @ApiBody({ schema: zodToOpenApiSchema(InvitationCreateBodySchema) })
+  @ApiCreatedResponse({
+    schema: zodToOpenApiSchema(InvitationResponseSchema),
+    description: "Invitation sent",
+  })
+  @ApiBadRequestResponse({ description: "Invalid id or request body" })
+  @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
+  @ApiForbiddenResponse({ description: "Only the room owner can send invitation" })
+  @ApiNotFoundResponse({ description: "Room or the recipient are not found" })
+  @ApiConflictResponse({
+    description:
+      "The recipient is already in the room or the invitation has already been sent or the game has already started",
+  })
+  async inviteToRoom(
+    @CurrentUser() userId: string,
+    @Param("id", UuidPipe) roomId: string,
+    @Body(new ZodValidationPipe(InvitationCreateBodySchema)) body: InvitationCreateBody,
+  ): Promise<InvitationResponse> {
+    return this.roomsService.inviteToRoom(userId, roomId, body.userId)
   }
 }

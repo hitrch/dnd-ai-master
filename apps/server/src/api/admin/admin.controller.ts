@@ -31,10 +31,10 @@ import {
   type UpdateUserRoleBody,
   UpdateUserRoleBodySchema,
 } from "@dnd/shared"
-import { zodToOpenApiSchema } from "../common/zod-to-open-api-schema.js"
-import { ZodValidationPipe } from "../common/zod-validation.pipe.js"
+import { zodToOpenApiSchema } from "../common/utils/zod-to-open-api-schema.js"
+import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js"
 import { CurrentUser } from "../auth/guard/current-user.decorator.js"
-import { UuidPipe, UuidSchema } from "../common/uuid.pipe.js"
+import { UuidPipe, UuidSchema } from "../common/pipes/uuid.pipe.js"
 
 @ApiTags("admin")
 @UseGuards(RolesGuard)

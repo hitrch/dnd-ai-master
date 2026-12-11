@@ -10,7 +10,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common"
 import { AuthService } from "./auth.service.js"
-import { ZodValidationPipe } from "../common/zod-validation.pipe.js"
+import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js"
 import {
   type AuthTokensResponse,
   AuthTokensResponseSchema,
@@ -21,7 +21,7 @@ import {
   type MeResponse,
   MeResponseSchema,
 } from "@dnd/shared"
-import { zodToOpenApiSchema } from "../common/zod-to-open-api-schema.js"
+import { zodToOpenApiSchema } from "../common/utils/zod-to-open-api-schema.js"
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,

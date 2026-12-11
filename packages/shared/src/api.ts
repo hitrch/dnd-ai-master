@@ -59,3 +59,16 @@ export const RoomResponseSchema = z.object({
 })
 export type RoomResponse = z.infer<typeof RoomResponseSchema>
 export const RoomsResponseSchema = z.array(RoomResponseSchema)
+
+export const InvitationCreateBodySchema = z.object({
+  userId: z.uuid().toLowerCase(),
+})
+export type InvitationCreateBody = z.infer<typeof InvitationCreateBodySchema>
+
+export const InvitationResponseSchema = z.object({
+  id: z.uuid(),
+  roomId: z.uuid(),
+  userId: z.uuid(),
+  createdAt: z.iso.datetime(),
+})
+export type InvitationResponse = z.infer<typeof InvitationResponseSchema>

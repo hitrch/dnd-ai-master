@@ -1,6 +1,7 @@
 import "reflect-metadata"
-import { test } from "node:test"
+import { test, type TestContext } from "node:test"
 import assert from "node:assert/strict"
+import { inspect } from "node:util"
 import {
   GUARDS_METADATA,
   HTTP_CODE_METADATA,
@@ -9,12 +10,17 @@ import {
   ROUTE_ARGS_METADATA,
 } from "@nestjs/common/constants.js"
 import {
+  ConflictException,
   ForbiddenException,
+  InternalServerErrorException,
+  Logger,
   NotFoundException,
   RequestMethod,
   UnauthorizedException,
 } from "@nestjs/common"
 import {
+  InvitationCreateBodySchema,
+  InvitationResponseSchema,
   RoomsResponseSchema,
   RoomCreateBodySchema,
   RoomNameSchema,
@@ -31,14 +37,16 @@ import type {
   FindOptionsWhere,
   Repository,
 } from "typeorm"
-import { UuidPipe } from "../common/uuid.pipe.js"
+import { QueryFailedError } from "typeorm"
+import { UuidPipe } from "../common/pipes/uuid.pipe.js"
 import type { UsersService } from "../users/users.service.js"
 import type { User } from "../users/user.entity.js"
 import { INVALID_ACCESS_TOKEN } from "../auth/guard/guard.types.js"
 import { IS_PUBLIC_KEY } from "../auth/guard/public.decorator.js"
-import { ZodValidationPipe } from "../common/zod-validation.pipe.js"
+import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js"
 import { Room } from "./room.entity.js"
 import { RoomMember } from "./room-member.entity.js"
+import type { Invitation } from "./invitation.entity.js"
 import { RoomsService } from "./rooms.service.js"
 import { RoomsController } from "./rooms.controller.js"
 
@@ -123,6 +131,7 @@ function createService(options: { user?: User | null; failMember?: boolean } = {
       usersService,
       {} as Repository<RoomMember>,
       {} as Repository<Room>,
+      {} as Repository<Invitation>,
     ),
     rooms,
     members,
@@ -345,7 +354,13 @@ function listService(options: { user?: User | null; rows?: RoomMember[] } = {}) 
     findUserById: async () => (options.user === undefined ? owner : options.user),
   } as unknown as UsersService
   return {
-    service: new RoomsService({} as DataSource, usersService, repository, {} as Repository<Room>),
+    service: new RoomsService(
+      {} as DataSource,
+      usersService,
+      repository,
+      {} as Repository<Room>,
+      {} as Repository<Invitation>,
+    ),
     finds,
   }
 }
@@ -490,6 +505,7 @@ function renameService(options: { user?: User | null; room?: Room | null } = {})
       usersService,
       {} as Repository<RoomMember>,
       roomRepository,
+      {} as Repository<Invitation>,
     ),
     finds,
     updates,
@@ -724,4 +740,345 @@ test("RoomsController.deleteRoomById: waits for the service, so its errors reach
     NotFoundException,
   )
   assert.deepEqual(received, [[ownerId, roomId]])
+})
+
+// --- POST /rooms/:id/invitations ---
+
+const guestId = "55555555-5555-4555-8555-555555555555"
+const invitationId = "66666666-6666-4666-8666-666666666666"
+const invitedAt = new Date("2026-12-11T09:00:00.000Z")
+
+const guest: User = {
+  id: guestId,
+  email: "guest@mail.ru",
+  passwordHash: "$argon2id$guest-hash",
+  role: "user",
+  createdAt: new Date("2026-12-02T10:00:00.000Z"),
+  deletedAt: null,
+}
+
+// Same shape TypeORM produces when pg rejects the INSERT.
+function invitationInsertFailed(code: string): QueryFailedError {
+  const driverError = Object.assign(new Error(`database error ${code}`), {
+    code,
+    table: "invitations",
+    detail: `Key (room_id, user_id)=(${roomId}, ${guestId}) already exists.`,
+  })
+  return new QueryFailedError(
+    'INSERT INTO "invitations"("id", "room_id", "user_id", "created_at") VALUES (DEFAULT, $1, $2, DEFAULT)',
+    [roomId, guestId],
+    driverError,
+  )
+}
+
+function mockLoggerError(t: TestContext) {
+  return t.mock.method(Logger.prototype, "error", () => {})
+}
+
+// Fake repositories for inviting: one stored room (or none), the invited user (or none),
+// membership answer, and the invitation save (or its failure). Records every call.
+function inviteService(
+  options: {
+    user?: User | null
+    target?: User | null
+    room?: Partial<Room> | null
+    isMember?: boolean
+    saveError?: Error
+  } = {},
+) {
+  const stored =
+    options.room === undefined
+      ? { id: roomId, ownerId, createdAt, hasGameStarted: false }
+      : options.room
+  const lookups: string[] = []
+  const finds: FindOneOptions<Room>[] = []
+  const memberChecks: FindManyOptions<RoomMember>[] = []
+  const saves: Record<string, unknown>[] = []
+
+  const usersService = {
+    findUserById: async (id: string) => {
+      lookups.push(id)
+      if (id === guestId) return options.target === undefined ? guest : options.target
+      return options.user === undefined ? owner : options.user
+    },
+  } as unknown as UsersService
+  const roomRepository = {
+    findOne: async (findOptions: FindOneOptions<Room>) => {
+      finds.push(findOptions)
+      return stored
+    },
+  } as unknown as Repository<Room>
+  const roomMemberRepository = {
+    exists: async (existsOptions: FindManyOptions<RoomMember>) => {
+      memberChecks.push(existsOptions)
+      return options.isMember ?? false
+    },
+  } as unknown as Repository<RoomMember>
+  const invitationRepository = {
+    save: async (data: Record<string, unknown>) => {
+      saves.push(data)
+      if (options.saveError !== undefined) throw options.saveError
+      // What Postgres fills in: generated id and CreateDateColumn.
+      return { ...data, id: invitationId, createdAt: invitedAt }
+    },
+  } as unknown as Repository<Invitation>
+
+  return {
+    service: new RoomsService(
+      {} as DataSource,
+      usersService,
+      roomMemberRepository,
+      roomRepository,
+      invitationRepository,
+    ),
+    lookups,
+    finds,
+    memberChecks,
+    saves,
+  }
+}
+
+test("InvitationCreateBodySchema: userId must be a UUID, is lowercased, other fields are stripped", () => {
+  assert.deepEqual(InvitationCreateBodySchema.parse({ userId: guestId.toUpperCase() }), {
+    userId: guestId,
+  })
+  assert.deepEqual(InvitationCreateBodySchema.parse({ userId: guestId, roomId: strangerId }), {
+    userId: guestId,
+  })
+  assert.equal(InvitationCreateBodySchema.safeParse({}).success, false)
+  assert.equal(InvitationCreateBodySchema.safeParse({ userId: "abc" }).success, false)
+  assert.equal(InvitationCreateBodySchema.safeParse({ userId: 42 }).success, false)
+})
+
+test("InvitationResponseSchema: createdAt is an ISO string, not a Date", () => {
+  const valid = {
+    id: invitationId,
+    roomId,
+    userId: guestId,
+    createdAt: invitedAt.toISOString(),
+  }
+
+  assert.equal(InvitationResponseSchema.safeParse(valid).success, true)
+  assert.equal(
+    InvitationResponseSchema.safeParse({ ...valid, createdAt: invitedAt }).success,
+    false,
+  )
+})
+
+test("RoomsService.inviteToRoom: the owner invites; exactly room and user are saved; the response is what the client gets", async () => {
+  const { service, saves } = inviteService()
+
+  const result = await service.inviteToRoom(ownerId, roomId, guestId)
+
+  assert.deepEqual(saves, [{ roomId, userId: guestId }])
+  assert.deepEqual(result, {
+    id: invitationId,
+    roomId,
+    userId: guestId,
+    createdAt: "2026-12-11T09:00:00.000Z",
+  })
+  assert.equal(InvitationResponseSchema.safeParse(result).success, true)
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), result, "survives JSON unchanged")
+})
+
+test("RoomsService.inviteToRoom: reads the room without the game state, but with hasGameStarted", async () => {
+  const { service, finds } = inviteService()
+
+  await service.inviteToRoom(ownerId, roomId, guestId)
+
+  assert.equal(finds.length, 1)
+  assert.deepEqual(finds[0]?.where, { id: roomId })
+  const select = finds[0]?.select as Record<string, unknown> | undefined
+  assert.ok(select, "columns must be selected explicitly")
+  assert.equal(select.hasGameStarted, true, "without it the started check never fires")
+  assert.equal(select.gameState, undefined, "game state must not be read")
+})
+
+test("RoomsService.inviteToRoom: membership is checked for this room and the invited user", async () => {
+  const { service, memberChecks } = inviteService()
+
+  await service.inviteToRoom(ownerId, roomId, guestId)
+
+  assert.equal(memberChecks.length, 1)
+  assert.deepEqual(memberChecks[0]?.where, { roomId, userId: guestId })
+})
+
+test("RoomsService.inviteToRoom: user from the token no longer exists -> 401 before anything is read", async () => {
+  const { service, lookups, finds, saves } = inviteService({ user: null })
+
+  await assert.rejects(service.inviteToRoom(ownerId, roomId, guestId), (error: unknown) => {
+    assert.ok(error instanceof UnauthorizedException, "expected UnauthorizedException")
+    assert.equal(error.message, INVALID_ACCESS_TOKEN)
+    return true
+  })
+  assert.deepEqual(lookups, [ownerId])
+  assert.deepEqual(finds, [])
+  assert.deepEqual(saves, [])
+})
+
+test("RoomsService.inviteToRoom: unknown room -> 404, nothing saved", async () => {
+  const { service, saves } = inviteService({ room: null })
+
+  await assert.rejects(service.inviteToRoom(ownerId, roomId, guestId), (error: unknown) => {
+    assert.ok(error instanceof NotFoundException, "expected NotFoundException")
+    assert.equal(error.getStatus(), 404)
+    return true
+  })
+  assert.deepEqual(saves, [])
+})
+
+test("RoomsService.inviteToRoom: not the owner -> 403 before the invited user or the game status is revealed", async () => {
+  const { service, lookups, memberChecks, saves } = inviteService({
+    room: { id: roomId, ownerId, createdAt, hasGameStarted: true },
+  })
+
+  await assert.rejects(service.inviteToRoom(strangerId, roomId, guestId), (error: unknown) => {
+    assert.ok(error instanceof ForbiddenException, "expected ForbiddenException, not 409")
+    assert.equal(error.getStatus(), 403)
+    return true
+  })
+  assert.ok(!lookups.includes(guestId), "the invited user must not be looked up")
+  assert.deepEqual(memberChecks, [])
+  assert.deepEqual(saves, [])
+})
+
+test("RoomsService.inviteToRoom: the game has started -> 409, nothing saved", async () => {
+  const { service, lookups, saves } = inviteService({
+    room: { id: roomId, ownerId, createdAt, hasGameStarted: true },
+  })
+
+  await assert.rejects(service.inviteToRoom(ownerId, roomId, guestId), (error: unknown) => {
+    assert.ok(error instanceof ConflictException, "expected ConflictException")
+    assert.equal(error.getStatus(), 409)
+    return true
+  })
+  assert.ok(
+    !lookups.includes(guestId),
+    "a started game is reported before the invited user is looked up",
+  )
+  assert.deepEqual(saves, [])
+})
+
+test("RoomsService.inviteToRoom: invited user does not exist (or is deleted) -> 404, nothing saved", async () => {
+  const { service, memberChecks, saves } = inviteService({ target: null })
+
+  await assert.rejects(service.inviteToRoom(ownerId, roomId, guestId), (error: unknown) => {
+    assert.ok(error instanceof NotFoundException, "expected NotFoundException")
+    assert.equal(error.getStatus(), 404)
+    return true
+  })
+  assert.deepEqual(memberChecks, [], "404 for a missing user comes before the membership check")
+  assert.deepEqual(saves, [])
+})
+
+test("RoomsService.inviteToRoom: invited user is already a member -> 409, nothing saved", async () => {
+  const { service, saves } = inviteService({ isMember: true })
+
+  await assert.rejects(service.inviteToRoom(ownerId, roomId, guestId), (error: unknown) => {
+    assert.ok(error instanceof ConflictException, "expected ConflictException")
+    assert.equal(error.getStatus(), 409)
+    return true
+  })
+  assert.deepEqual(saves, [])
+})
+
+test("RoomsService.inviteToRoom: a pending invitation already exists (23505) -> 409, nothing logged", async (t) => {
+  const loggerError = mockLoggerError(t)
+  const { service } = inviteService({ saveError: invitationInsertFailed("23505") })
+
+  await assert.rejects(service.inviteToRoom(ownerId, roomId, guestId), (error: unknown) => {
+    assert.ok(error instanceof ConflictException, "expected ConflictException")
+    assert.equal(error.getStatus(), 409)
+    assert.ok(!/email/i.test(error.message), "the conflict text must be about the invitation")
+    return true
+  })
+  assert.equal(loggerError.mock.callCount(), 0)
+})
+
+test("RoomsService.inviteToRoom: other database error -> 500 with a log line naming the code", async (t) => {
+  const loggerError = mockLoggerError(t)
+  const { service } = inviteService({ saveError: invitationInsertFailed("23503") })
+
+  await assert.rejects(service.inviteToRoom(ownerId, roomId, guestId), (error: unknown) => {
+    assert.ok(
+      error instanceof InternalServerErrorException,
+      "expected InternalServerErrorException",
+    )
+    assert.ok(!/user/i.test(error.message), "the 500 text must be about the invitation")
+    return true
+  })
+  assert.equal(loggerError.mock.callCount(), 1)
+  assert.ok(inspect(loggerError.mock.calls[0]!.arguments).includes("23503"))
+})
+
+test("RoomsService.inviteToRoom: non-database error is rethrown as is", async (t) => {
+  mockLoggerError(t)
+  const original = new Error("connection terminated unexpectedly")
+  const { service } = inviteService({ saveError: original })
+
+  await assert.rejects(service.inviteToRoom(ownerId, roomId, guestId), (error: unknown) => {
+    assert.equal(error, original)
+    return true
+  })
+})
+
+test("RoomsController.inviteToRoom: POST /rooms/:id/invitations, protected, :id via UuidPipe, body via InvitationCreateBodySchema", () => {
+  const handler = RoomsController.prototype.inviteToRoom
+
+  assert.equal(Reflect.getMetadata(METHOD_METADATA, handler), RequestMethod.POST)
+  assert.equal(Reflect.getMetadata(PATH_METADATA, handler), ":id/invitations")
+  assert.equal(Reflect.getMetadata(IS_PUBLIC_KEY, handler), undefined)
+
+  const args = Object.values(
+    Reflect.getMetadata(ROUTE_ARGS_METADATA, RoomsController, "inviteToRoom") as Record<
+      string,
+      { index: number; data: unknown; pipes: unknown[] }
+    >,
+  )
+  assert.deepEqual(args.find((arg) => arg.data === "id")?.pipes, [UuidPipe])
+
+  const bodyPipe = args
+    .flatMap((arg) => arg.pipes)
+    .find((pipe) => pipe instanceof ZodValidationPipe)
+  assert.ok(
+    bodyPipe instanceof ZodValidationPipe,
+    "the body must be validated by ZodValidationPipe",
+  )
+  assert.deepEqual(bodyPipe.transform({ userId: guestId.toUpperCase() }), { userId: guestId })
+  assert.throws(() => bodyPipe.transform({ userId: "abc" }))
+})
+
+test("RoomsController.inviteToRoom: Swagger documents :id as a UUID and 201, 400, 401, 403, 404, 409", () => {
+  const handler = RoomsController.prototype.inviteToRoom
+
+  const responses = Reflect.getMetadata(API_RESPONSE, handler) as Record<string, unknown>
+  assert.deepEqual(Object.keys(responses).sort(), ["201", "400", "401", "403", "404", "409"])
+  const params = Reflect.getMetadata(API_PARAMETERS, handler) as {
+    name: string
+    schema?: { format?: string }
+  }[]
+  assert.equal(params.find((p) => p.name === "id")?.schema?.format, "uuid")
+})
+
+test("RoomsController.inviteToRoom: passes current user, room id and invited user id, returns the service result", async () => {
+  const received: unknown[] = []
+  const response = {
+    id: invitationId,
+    roomId,
+    userId: guestId,
+    createdAt: invitedAt.toISOString(),
+  }
+  const service = {
+    inviteToRoom: async (...args: unknown[]) => {
+      received.push(args)
+      return response
+    },
+  } as unknown as RoomsService
+
+  const result = await new RoomsController(service).inviteToRoom(ownerId, roomId, {
+    userId: guestId,
+  })
+
+  assert.deepEqual(received, [[ownerId, roomId, guestId]])
+  assert.equal(result, response)
 })
