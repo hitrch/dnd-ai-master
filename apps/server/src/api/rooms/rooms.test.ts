@@ -20,7 +20,9 @@ import {
 } from "@nestjs/common"
 import {
   InvitationCreateBodySchema,
-  InvitationResponseSchema,
+  InvitationCreateResponseSchema,
+  InvitationResponseItemSchema,
+  InvitationsResponseSchema,
   RoomsResponseSchema,
   RoomCreateBodySchema,
   RoomNameSchema,
@@ -49,6 +51,7 @@ import { RoomMember } from "./room-member.entity.js"
 import type { Invitation } from "./invitation.entity.js"
 import { RoomsService } from "./rooms.service.js"
 import { RoomsController } from "./rooms.controller.js"
+import { InvitationsController } from "./invitations.controller.js"
 
 const ownerId = "8f0e6a8e-1c1b-4d38-9a51-0d6c7d3f2a11"
 const roomId = "11111111-1111-4111-8111-111111111111"
@@ -858,9 +861,9 @@ test("InvitationResponseSchema: createdAt is an ISO string, not a Date", () => {
     createdAt: invitedAt.toISOString(),
   }
 
-  assert.equal(InvitationResponseSchema.safeParse(valid).success, true)
+  assert.equal(InvitationCreateResponseSchema.safeParse(valid).success, true)
   assert.equal(
-    InvitationResponseSchema.safeParse({ ...valid, createdAt: invitedAt }).success,
+    InvitationCreateResponseSchema.safeParse({ ...valid, createdAt: invitedAt }).success,
     false,
   )
 })
@@ -877,7 +880,7 @@ test("RoomsService.inviteToRoom: the owner invites; exactly room and user are sa
     userId: guestId,
     createdAt: "2026-12-11T09:00:00.000Z",
   })
-  assert.equal(InvitationResponseSchema.safeParse(result).success, true)
+  assert.equal(InvitationCreateResponseSchema.safeParse(result).success, true)
   assert.deepEqual(JSON.parse(JSON.stringify(result)), result, "survives JSON unchanged")
 })
 
@@ -1081,4 +1084,215 @@ test("RoomsController.inviteToRoom: passes current user, room id and invited use
 
   assert.deepEqual(received, [[ownerId, roomId, guestId]])
   assert.equal(result, response)
+})
+
+// --- GET /invitations ---
+
+const otherInvitationId = "77777777-7777-4777-8777-777777777777"
+
+function invitationRow(
+  id: string,
+  room: { id: string; name: string },
+  created: string,
+): Invitation {
+  return {
+    id,
+    roomId: room.id,
+    userId: guestId,
+    createdAt: new Date(created),
+    room: {
+      id: room.id,
+      name: room.name,
+      ownerId,
+      hasGameStarted: false,
+      setting: "secret setting",
+      gameState: { secret: "must not leak" },
+      createdAt,
+    } as unknown as Room,
+  } as Invitation
+}
+
+// Fake Invitation repository: returns the given rows in the given order (the database sorts)
+// and records every find options object.
+function invitationListService(options: { user?: User | null; rows?: Invitation[] } = {}) {
+  const finds: FindManyOptions<Invitation>[] = []
+  const lookups: string[] = []
+  const repository = {
+    find: async (findOptions: FindManyOptions<Invitation>) => {
+      finds.push(findOptions)
+      return options.rows ?? []
+    },
+  } as unknown as Repository<Invitation>
+  const usersService = {
+    findUserById: async (id: string) => {
+      lookups.push(id)
+      return options.user === undefined ? owner : options.user
+    },
+  } as unknown as UsersService
+  return {
+    service: new RoomsService(
+      {} as DataSource,
+      usersService,
+      {} as Repository<RoomMember>,
+      {} as Repository<Room>,
+      repository,
+    ),
+    finds,
+    lookups,
+  }
+}
+
+test("RoomsService.getInvitationsForUserId: exactly id, room { id, name }, createdAt as ISO, in the database order", async () => {
+  const { service } = invitationListService({
+    rows: [
+      invitationRow(
+        otherInvitationId,
+        { id: otherRoomId, name: "Пещера" },
+        "2026-12-12T10:00:00.000Z",
+      ),
+      invitationRow(invitationId, { id: roomId, name: "Таверна" }, "2026-12-11T09:00:00.000Z"),
+    ],
+  })
+
+  const result = await service.getInvitationsForUserId(guestId)
+
+  assert.deepEqual(result, [
+    {
+      id: otherInvitationId,
+      room: { id: otherRoomId, name: "Пещера" },
+      createdAt: "2026-12-12T10:00:00.000Z",
+    },
+    {
+      id: invitationId,
+      room: { id: roomId, name: "Таверна" },
+      createdAt: "2026-12-11T09:00:00.000Z",
+    },
+  ])
+  assert.equal(InvitationsResponseSchema.safeParse(result).success, true)
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), result, "survives JSON unchanged")
+})
+
+test("RoomsService.getInvitationsForUserId: nothing beyond the listed fields leaks (game state, setting, owner, user id)", async () => {
+  const { service } = invitationListService({
+    rows: [
+      invitationRow(invitationId, { id: roomId, name: "Таверна" }, "2026-12-11T09:00:00.000Z"),
+    ],
+  })
+
+  const json = JSON.stringify(await service.getInvitationsForUserId(guestId))
+
+  assert.ok(!json.includes("must not leak"), "game state must not leak")
+  assert.ok(!json.includes("secret setting"), "setting must not leak")
+  assert.ok(!json.includes(ownerId), "the inviter is not shown")
+  assert.ok(!json.includes(guestId), "the user id is not repeated")
+})
+
+test("RoomsService.getInvitationsForUserId: one query for the token's user, joins the room, newest invitation first, id breaks ties", async () => {
+  const { service, finds, lookups } = invitationListService()
+
+  await service.getInvitationsForUserId(guestId)
+
+  assert.deepEqual(lookups, [guestId])
+  assert.equal(finds.length, 1, "one query for the whole list")
+  const [find] = finds
+  assert.deepEqual(find?.where, { userId: guestId })
+  assert.deepEqual(find?.relations, { room: true })
+  assert.deepEqual(find?.order, { createdAt: "DESC", id: "DESC" })
+  assert.deepEqual(
+    Object.keys(find?.order ?? {}),
+    ["createdAt", "id"],
+    "createdAt is the first key",
+  )
+})
+
+test("RoomsService.getInvitationsForUserId: selects only id and name of the room, never its game state", async () => {
+  const { service, finds } = invitationListService()
+
+  await service.getInvitationsForUserId(guestId)
+
+  const select = finds[0]?.select as Record<string, unknown> | undefined
+  assert.ok(select, "select must be given, otherwise every room column is read")
+  assert.deepEqual(select.room, { id: true, name: true })
+  assert.equal(select.id, true)
+  assert.equal(select.createdAt, true)
+})
+
+test("RoomsService.getInvitationsForUserId: no invitations -> empty list, not an error", async () => {
+  const { service } = invitationListService({ rows: [] })
+
+  assert.deepEqual(await service.getInvitationsForUserId(guestId), [])
+})
+
+test("RoomsService.getInvitationsForUserId: user no longer exists -> 401 before the invitation query", async () => {
+  const { service, finds } = invitationListService({ user: null })
+
+  await assert.rejects(service.getInvitationsForUserId(guestId), (error: unknown) => {
+    assert.ok(error instanceof UnauthorizedException, "expected UnauthorizedException")
+    assert.equal(error.getStatus(), 401)
+    assert.equal(error.message, INVALID_ACCESS_TOKEN)
+    return true
+  })
+  assert.equal(finds.length, 0)
+})
+
+test("InvitationResponseItemSchema: room is an object with id and name; createdAt is an ISO string", () => {
+  const valid = {
+    id: invitationId,
+    room: { id: roomId, name: "Таверна" },
+    createdAt: invitedAt.toISOString(),
+  }
+
+  assert.equal(InvitationResponseItemSchema.safeParse(valid).success, true)
+  assert.equal(
+    InvitationResponseItemSchema.safeParse({ ...valid, createdAt: invitedAt }).success,
+    false,
+  )
+  assert.equal(
+    InvitationResponseItemSchema.safeParse({ ...valid, room: { id: roomId } }).success,
+    false,
+  )
+  assert.equal(InvitationResponseItemSchema.safeParse({ ...valid, room: roomId }).success, false)
+  assert.equal(InvitationsResponseSchema.safeParse([]).success, true)
+})
+
+test("InvitationsController: GET /invitations (not under /rooms), protected, Swagger documents 200 and 401", () => {
+  const handler = InvitationsController.prototype.getInvitations
+
+  assert.equal(Reflect.getMetadata(PATH_METADATA, InvitationsController), "invitations")
+  assert.equal(Reflect.getMetadata(PATH_METADATA, handler), "/")
+  assert.equal(Reflect.getMetadata(METHOD_METADATA, handler), RequestMethod.GET)
+  assert.equal(Reflect.getMetadata(IS_PUBLIC_KEY, handler), undefined)
+  assert.equal(Reflect.getMetadata(IS_PUBLIC_KEY, InvitationsController), undefined)
+  assert.equal(Reflect.getMetadata(GUARDS_METADATA, handler), undefined)
+  const responses = Reflect.getMetadata(API_RESPONSE, handler) as Record<string, unknown>
+  assert.deepEqual(Object.keys(responses).sort(), ["200", "401"])
+})
+
+test("InvitationsController.getInvitations: passes the current user, returns the service result", async () => {
+  const received: unknown[] = []
+  const response = [
+    { id: invitationId, room: { id: roomId, name: "Таверна" }, createdAt: invitedAt.toISOString() },
+  ]
+  const service = {
+    getInvitationsForUserId: async (...args: unknown[]) => {
+      received.push(args)
+      return response
+    },
+  } as unknown as RoomsService
+
+  const result = await new InvitationsController(service).getInvitations(guestId)
+
+  assert.deepEqual(received, [[guestId]])
+  assert.equal(result, response)
+})
+
+test("RoomsController: the invitation list is not served under /rooms", () => {
+  const routes = Object.getOwnPropertyNames(RoomsController.prototype)
+    .filter((name) => name !== "constructor")
+    .map((name) => {
+      const handler = (RoomsController.prototype as unknown as Record<string, unknown>)[name]
+      return Reflect.getMetadata(PATH_METADATA, handler as object) as unknown
+    })
+
+  assert.ok(!routes.includes("invitations"), "GET /rooms/invitations would read as a room id")
 })

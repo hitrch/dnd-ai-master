@@ -7,7 +7,8 @@ import {
   UnauthorizedException,
 } from "@nestjs/common"
 import {
-  type InvitationResponse,
+  type InvitationCreateResponse,
+  type InvitationResponseItem,
   type RoomCreateBody,
   type RoomResponse,
   type RoomUpdateBody,
@@ -106,7 +107,7 @@ export class RoomsService {
     ownerId: string,
     roomId: string,
     targetId: string,
-  ): Promise<InvitationResponse> {
+  ): Promise<InvitationCreateResponse> {
     const owner = await this.usersService.findUserById(ownerId)
     if (!owner) throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
 
@@ -135,6 +136,26 @@ export class RoomsService {
         "Invitation already exists",
       )
     }
+  }
+
+  async getInvitationsForUserId(userId: string): Promise<InvitationResponseItem[]> {
+    const user = await this.usersService.findUserById(userId)
+    if (!user) throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
+
+    const invitations = await this.invitationRepository.find({
+      where: { userId },
+      relations: { room: true },
+      select: { id: true, room: { id: true, name: true }, createdAt: true },
+      order: { createdAt: "DESC", id: "DESC" },
+    })
+    return invitations.map((invitation) => ({
+      id: invitation.id,
+      room: {
+        id: invitation.room.id,
+        name: invitation.room.name,
+      },
+      createdAt: invitation.createdAt.toISOString(),
+    }))
   }
 
   // The room if the user owns it; throws 404 if there is no such room, 403 if the user is not the owner.

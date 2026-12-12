@@ -6,10 +6,11 @@ import { RoomsController } from "./rooms.controller.js"
 import { RoomsService } from "./rooms.service.js"
 import { UsersModule } from "../users/users.module.js"
 import { Invitation } from "./invitation.entity.js"
+import { InvitationsController } from "./invitations.controller.js"
 
 @Module({
   imports: [TypeOrmModule.forFeature([Room, RoomMember, Invitation]), UsersModule],
-  controllers: [RoomsController],
+  controllers: [RoomsController, InvitationsController],
   providers: [RoomsService],
 })
 export class RoomsModule {}

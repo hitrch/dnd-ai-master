@@ -18,10 +18,10 @@ import {
   type RoomUpdateBody,
   RoomUpdateBodySchema,
   type RoomResponse,
-  InvitationResponseSchema,
+  InvitationCreateResponseSchema,
   InvitationCreateBodySchema,
   type InvitationCreateBody,
-  type InvitationResponse,
+  type InvitationCreateResponse,
 } from "@dnd/shared"
 import { CurrentUser } from "../auth/guard/current-user.decorator.js"
 import {
@@ -109,7 +109,7 @@ export class RoomsController {
   @ApiParam({ name: "id", schema: zodToOpenApiSchema(UuidSchema) })
   @ApiBody({ schema: zodToOpenApiSchema(InvitationCreateBodySchema) })
   @ApiCreatedResponse({
-    schema: zodToOpenApiSchema(InvitationResponseSchema),
+    schema: zodToOpenApiSchema(InvitationCreateResponseSchema),
     description: "Invitation sent",
   })
   @ApiBadRequestResponse({ description: "Invalid id or request body" })
@@ -124,7 +124,7 @@ export class RoomsController {
     @CurrentUser() userId: string,
     @Param("id", UuidPipe) roomId: string,
     @Body(new ZodValidationPipe(InvitationCreateBodySchema)) body: InvitationCreateBody,
-  ): Promise<InvitationResponse> {
+  ): Promise<InvitationCreateResponse> {
     return this.roomsService.inviteToRoom(userId, roomId, body.userId)
   }
 }
