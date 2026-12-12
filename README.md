@@ -32,7 +32,7 @@ Language models are good storytellers but unreliable referees: they miscount hit
 
 ## Status
 
-Work in progress. The single-player core is done and playable from the console; the web server, database, multiplayer rooms and the web client are next.
+Work in progress. The single-player core is done and playable from the console. The HTTP API (NestJS + PostgreSQL) has accounts, roles and rooms; invitations are in progress. Storing games in the database, multiplayer over WebSocket and the web client are next.
 
 | Part | State |
 |---|---|
@@ -40,10 +40,15 @@ Work in progress. The single-player core is done and playable from the console; 
 | Model integration | done: Groq (default) and Gemini, tools, master prompt, retries and rate limits |
 | Memory | done: history compaction, summary, world book |
 | Console client | done |
-| Server (NestJS), PostgreSQL + TypeORM, event log | next |
-| Web client (React), streaming | planned |
-| Multiplayer rooms (WebSocket), hidden master notes | planned |
-| Moderation, rate limits, deployment | planned |
+| Server skeleton | done: NestJS, PostgreSQL + TypeORM with migrations, env validation, Zod validation, Swagger from Zod schemas, `/health` |
+| Accounts | done: registration, login (argon2), JWT access tokens, refresh tokens in an httpOnly cookie with atomic rotation, logout, rate limits |
+| Roles and admin | done: `user`/`admin` roles, user list, role change, soft delete of users |
+| Rooms | done: create, list own, rename, delete |
+| Invitations | in progress: invite a user to a room; list, accept and decline are next |
+| Game state in the database | next |
+| Multiplayer (WebSocket): room snapshots, presence, streaming | planned |
+| Web client (React) | planned |
+| Moderation, deployment, test-mode payments | planned |
 
 Known issues in the master's behaviour: it sometimes states hit points aloud, cannot handle fleeing from combat yet, and does not clean up outdated world book notes.
 
@@ -52,8 +57,11 @@ Known issues in the master's behaviour: it sometimes states hit points aloud, ca
 - TypeScript and Node.js (ES modules), npm workspaces
 - [Zod](https://zod.dev) for schemas, validation and JSON Schema for tools
 - [Groq](https://console.groq.com) via `groq-sdk` (default model `openai/gpt-oss-120b`) and Google Gemini via `@google/genai`
-- Built-in `node:test` runner, Prettier
-- Planned: NestJS, PostgreSQL with TypeORM, React (Vite), WebSockets
+- [NestJS](https://nestjs.com) (built with SWC), Swagger via `@nestjs/swagger`, `@nestjs/jwt`, `@nestjs/throttler`
+- PostgreSQL 18 in Docker Compose, [TypeORM](https://typeorm.io) with migrations
+- argon2 for passwords, JWT access tokens, refresh tokens in httpOnly cookies
+- Built-in `node:test` runner, ESLint (typescript-eslint, type-checked rules), Prettier, husky + lint-staged pre-commit hook
+- Planned: React (Vite), WebSockets
 
 ## Project structure
 
@@ -64,15 +72,25 @@ apps/server/src
   master/               the master: action loop, tool execution, prompt and tool descriptions
   model/                model provider interface, errors, retries; groq/ and gemini/ implementations
   storage/              game state storage (in memory for now)
-  cli/                  console client
+  api/                  HTTP API (NestJS), one module per feature
+    auth/               registration, login, tokens, guards, sessions
+    users/ admin/       users, roles, admin routes
+    rooms/              rooms, members, invitations
+    health/             health check
+    config/ database/   environment validation, data source, migrations
+    common/             shared pipes and helpers
+  cli/                  console client, admin script
   setup.ts              wiring: model provider from environment, sample starting scene
 ```
+
+The game core (`engine/`, `master/`, `model/`, `storage/`) does not depend on NestJS.
 
 ## Getting started
 
 ### Prerequisites
 
 - Node.js 22 or newer
+- Docker (for PostgreSQL; only needed for the HTTP server)
 - A Groq API key ([console.groq.com](https://console.groq.com)) or a Gemini API key ([Google AI Studio](https://aistudio.google.com))
 
 ### Setup
@@ -81,17 +99,7 @@ apps/server/src
 npm install
 ```
 
-Create a `.env` file in the repository root (it is git-ignored):
-
-```
-MODEL_PROVIDER=groq
-GROQ_API_KEY=your_key_here
-GROQ_MODEL=openai/gpt-oss-120b
-
-# or, with MODEL_PROVIDER=gemini
-GEMINI_API_KEY=your_key_here
-GEMINI_MODEL=your_model_name
-```
+Copy `.env.example` to `.env` in the repository root (it is git-ignored) and fill it in: model provider keys for the game, `JWT_SECRET_KEY` and `POSTGRES_*` for the server.
 
 Free tiers have per-minute and per-day token limits, and model availability changes over time; check what your key can use.
 
@@ -103,13 +111,28 @@ npm run play -w @dnd/server
 
 Type what your character does. `/state` prints the game state, `/exit` quits. Add `-- --debug` to log every model request (in PowerShell use `npm.cmd`, since `npm.ps1` drops the `--`).
 
-### Test and format
+### Run the HTTP server
+
+```bash
+docker compose up -d --wait                   # PostgreSQL
+cd apps/server
+npm run migration:run                         # apply database migrations
+npm run start:dev                             # NestJS with reload, port from PORT (3000)
+npm run user:make-admin -- someone@mail.com   # optional: make a registered user an admin
+```
+
+API docs: Swagger UI at `/swagger`, OpenAPI JSON at `/swagger-json`.
+
+### Test, lint and format
 
 ```bash
 npm test -w @dnd/server
-npx tsc --noEmit -p apps/server
+npm run typecheck
+npm run lint
 npm run format:check
 ```
+
+A pre-commit hook runs ESLint and Prettier on staged files, then the type check.
 
 ## Disclaimer
 

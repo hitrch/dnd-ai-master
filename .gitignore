@@ -3,3 +3,4 @@ node_modules
 docs
 CLAUDE.md
 dist
+.idea/
