@@ -1622,3 +1622,154 @@ test("InvitationsController.acceptInvitation: passes current user and invitation
   assert.deepEqual(received, [[guestId, invitationId]])
   assert.equal(result, response)
 })
+
+// --- DELETE /invitations/:id ---
+
+// Fake Invitation repository: deletes from an in-memory list by every criteria key (like WHERE ... AND ...),
+// or answers with a fixed `affected`. Records every call.
+function declineService(
+  options: {
+    user?: User | null
+    invitations?: { id: string; roomId: string; userId: string }[]
+    affected?: number | undefined
+  } = {},
+) {
+  const invitations = [...(options.invitations ?? [{ id: invitationId, roomId, userId: guestId }])]
+  const deletes: Record<string, unknown>[] = []
+  const lookups: string[] = []
+  const repository = {
+    delete: async (criteria: Record<string, unknown>) => {
+      deletes.push(criteria)
+      if ("affected" in options) return { raw: [], affected: options.affected }
+      const before = invitations.length
+      const kept = invitations.filter(
+        (row) =>
+          !Object.entries(criteria).every(([key, value]) => row[key as keyof typeof row] === value),
+      )
+      invitations.splice(0, invitations.length, ...kept)
+      return { raw: [], affected: before - kept.length }
+    },
+  } as unknown as Repository<Invitation>
+  const usersService = {
+    findUserById: async (id: string) => {
+      lookups.push(id)
+      return options.user === undefined ? guest : options.user
+    },
+  } as unknown as UsersService
+  return {
+    // No DataSource: declining is a single statement, no transaction.
+    service: new RoomsService(
+      {} as DataSource,
+      usersService,
+      {} as Repository<RoomMember>,
+      {} as Repository<Room>,
+      repository,
+    ),
+    invitations,
+    deletes,
+    lookups,
+  }
+}
+
+test("RoomsService.declineInvitation: one DELETE by invitation id and the token's user, nothing returned", async () => {
+  const { service, deletes, invitations, lookups } = declineService()
+
+  const result = await service.declineInvitation(guestId, invitationId)
+
+  assert.equal(result, undefined)
+  assert.deepEqual(lookups, [guestId])
+  assert.deepEqual(deletes, [{ id: invitationId, userId: guestId }])
+  assert.deepEqual(invitations, [])
+})
+
+test("RoomsService.declineInvitation: someone else's invitation -> 404 and it stays", async () => {
+  const { service, invitations } = declineService({
+    invitations: [{ id: invitationId, roomId, userId: strangerId }],
+  })
+
+  await assert.rejects(
+    service.declineInvitation(guestId, invitationId),
+    assertStatus(404, "Invitation not found"),
+  )
+  assert.equal(invitations.length, 1)
+})
+
+test("RoomsService.declineInvitation: declining twice -> second is 404", async () => {
+  const { service } = declineService()
+
+  await service.declineInvitation(guestId, invitationId)
+  await assert.rejects(
+    service.declineInvitation(guestId, invitationId),
+    assertStatus(404, "Invitation not found"),
+  )
+})
+
+for (const affected of [0, undefined]) {
+  test(`RoomsService.declineInvitation: delete affected ${String(affected)} -> 404`, async () => {
+    const { service } = declineService({ affected })
+
+    await assert.rejects(
+      service.declineInvitation(guestId, invitationId),
+      assertStatus(404, "Invitation not found"),
+    )
+  })
+}
+
+test("RoomsService.declineInvitation: user no longer exists -> 401 before the delete", async () => {
+  const { service, deletes } = declineService({ user: null })
+
+  await assert.rejects(service.declineInvitation(guestId, invitationId), (error: unknown) => {
+    assert.ok(error instanceof UnauthorizedException)
+    assert.equal(error.message, INVALID_ACCESS_TOKEN)
+    return true
+  })
+  assert.deepEqual(deletes, [])
+})
+
+test("InvitationsController.declineInvitation: DELETE /invitations/:id, 204, protected, :id via UuidPipe", () => {
+  const handler = InvitationsController.prototype.declineInvitation
+
+  assert.equal(Reflect.getMetadata(METHOD_METADATA, handler), RequestMethod.DELETE)
+  assert.equal(Reflect.getMetadata(PATH_METADATA, handler), ":id")
+  assert.equal(Reflect.getMetadata(HTTP_CODE_METADATA, handler), 204)
+  assert.equal(Reflect.getMetadata(IS_PUBLIC_KEY, handler), undefined)
+  assert.equal(Reflect.getMetadata(GUARDS_METADATA, handler), undefined)
+  const args = Object.values(
+    Reflect.getMetadata(ROUTE_ARGS_METADATA, InvitationsController, "declineInvitation") as Record<
+      string,
+      { index: number; data: unknown; pipes: unknown[] }
+    >,
+  )
+  const idArg = args.find((arg) => arg.data === "id")
+  assert.ok(idArg, "the id param must be bound")
+  assert.equal(idArg.index, 1)
+  assert.ok(idArg.pipes.includes(UuidPipe))
+})
+
+test("InvitationsController.declineInvitation: Swagger documents :id as a UUID and 204, 400, 401, 404", () => {
+  const handler = InvitationsController.prototype.declineInvitation
+
+  const responses = Reflect.getMetadata(API_RESPONSE, handler) as Record<string, unknown>
+  assert.deepEqual(Object.keys(responses).sort(), ["204", "400", "401", "404"])
+  const params = Reflect.getMetadata(API_PARAMETERS, handler) as {
+    name: string
+    schema?: { format?: string }
+  }[]
+  assert.equal(params.find((p) => p.name === "id")?.schema?.format, "uuid")
+})
+
+test("InvitationsController.declineInvitation: waits for the service, so its errors reach Nest", async () => {
+  const received: unknown[] = []
+  const service = {
+    declineInvitation: async (...args: unknown[]) => {
+      received.push(args)
+      throw new NotFoundException("Invitation not found")
+    },
+  } as unknown as RoomsService
+
+  await assert.rejects(
+    new InvitationsController(service).declineInvitation(guestId, invitationId),
+    NotFoundException,
+  )
+  assert.deepEqual(received, [[guestId, invitationId]])
+})

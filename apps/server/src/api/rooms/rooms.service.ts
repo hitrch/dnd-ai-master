@@ -193,6 +193,14 @@ export class RoomsService {
     })
   }
 
+  async declineInvitation(userId: string, invitationId: string): Promise<void> {
+    const user = await this.usersService.findUserById(userId)
+    if (!user) throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
+
+    const deleteResult = await this.invitationRepository.delete({ id: invitationId, userId })
+    if (!deleteResult.affected) throw new NotFoundException("Invitation not found")
+  }
+
   // The room if the user owns it; throws 404 if there is no such room, 403 if the user is not the owner.
   // Only the selected columns are loaded: the return type lists them so that nothing else is read by mistake.
   private async getOwnedRoom(

@@ -1,7 +1,8 @@
-import { Controller, Get, HttpCode, HttpStatus, Param, Post } from "@nestjs/common"
+import { Controller, Delete, Get, HttpCode, HttpStatus, Param, Post } from "@nestjs/common"
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiParam,
@@ -48,5 +49,19 @@ export class InvitationsController {
     @Param("id", UuidPipe) invitationId: string,
   ): Promise<RoomResponse> {
     return this.roomsService.acceptInvitation(userId, invitationId)
+  }
+
+  @Delete(":id")
+  @ApiParam({ name: "id", schema: zodToOpenApiSchema(UuidSchema) })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse({ description: "Invitation deleted" })
+  @ApiBadRequestResponse({ description: "Invalid id" })
+  @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
+  @ApiNotFoundResponse({ description: "Invitation not found" })
+  async declineInvitation(
+    @CurrentUser() userId: string,
+    @Param("id", UuidPipe) invitationId: string,
+  ): Promise<void> {
+    await this.roomsService.declineInvitation(userId, invitationId)
   }
 }
