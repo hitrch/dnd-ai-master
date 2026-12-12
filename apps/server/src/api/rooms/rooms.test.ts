@@ -23,6 +23,7 @@ import {
   InvitationCreateResponseSchema,
   InvitationResponseItemSchema,
   InvitationsResponseSchema,
+  MAX_MEMBERS_PER_ROOM,
   RoomsResponseSchema,
   RoomCreateBodySchema,
   RoomNameSchema,
@@ -48,7 +49,7 @@ import { IS_PUBLIC_KEY } from "../auth/guard/public.decorator.js"
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js"
 import { Room } from "./room.entity.js"
 import { RoomMember } from "./room-member.entity.js"
-import type { Invitation } from "./invitation.entity.js"
+import { Invitation } from "./invitation.entity.js"
 import { RoomsService } from "./rooms.service.js"
 import { RoomsController } from "./rooms.controller.js"
 import { InvitationsController } from "./invitations.controller.js"
@@ -1295,4 +1296,329 @@ test("RoomsController: the invitation list is not served under /rooms", () => {
     })
 
   assert.ok(!routes.includes("invitations"), "GET /rooms/invitations would read as a room id")
+})
+
+// --- POST /invitations/:id/accept ---
+
+type AcceptOp = [operation: string, entity: unknown, options: unknown, manager: unknown]
+
+// Fake DataSource.transaction with rollback over in-memory invitations and members.
+// Every call goes through the transaction's manager (findOne / delete / count / insert with the
+// entity as the first argument); the injected repositories are empty objects and would throw.
+function acceptService(
+  options: {
+    user?: User | null
+    invitations?: { id: string; roomId: string; userId: string }[]
+    room?: Record<string, unknown> | null
+    members?: number
+    deleteAffected?: number | undefined | "real"
+    insertError?: Error
+  } = {},
+) {
+  const invitations = [...(options.invitations ?? [{ id: invitationId, roomId, userId: guestId }])]
+  const room =
+    options.room === undefined
+      ? { id: roomId, name: "Таверна", createdAt, gameState: { secret: "must not leak" } }
+      : options.room
+  let members = options.members ?? 1
+  const ops: AcceptOp[] = []
+  const managers: EntityManager[] = []
+  const events: string[] = []
+  const lookups: string[] = []
+  const deleteAffected = "deleteAffected" in options ? options.deleteAffected : "real"
+
+  const dataSource = {
+    transaction: async (work: (manager: EntityManager) => Promise<unknown>) => {
+      const snapshot = { invitations: [...invitations], members }
+      const manager = {
+        findOne: async (entity: unknown, findOptions: FindOneOptions) => {
+          ops.push(["findOne", entity, findOptions, manager])
+          if (entity === Invitation) {
+            const where = findOptions.where as Record<string, unknown>
+            return (
+              invitations.find((row) => row.id === where.id && row.userId === where.userId) ?? null
+            )
+          }
+          if (entity === Room) return room
+          throw new Error("unexpected findOne")
+        },
+        delete: async (entity: unknown, criteria: Record<string, unknown>) => {
+          ops.push(["delete", entity, criteria, manager])
+          if (deleteAffected !== "real") return { raw: [], affected: deleteAffected }
+          const index = invitations.findIndex((row) => row.id === criteria.id)
+          if (index === -1) return { raw: [], affected: 0 }
+          invitations.splice(index, 1)
+          return { raw: [], affected: 1 }
+        },
+        count: async (entity: unknown, countOptions: FindManyOptions) => {
+          ops.push(["count", entity, countOptions, manager])
+          return members
+        },
+        insert: async (entity: unknown, data: Record<string, unknown>) => {
+          ops.push(["insert", entity, data, manager])
+          if (options.insertError) throw options.insertError
+          members += 1
+          return { identifiers: [], generatedMaps: [], raw: [] }
+        },
+      } as unknown as EntityManager
+      managers.push(manager)
+      try {
+        const result = await work(manager)
+        events.push("commit")
+        return result
+      } catch (error) {
+        invitations.splice(0, invitations.length, ...snapshot.invitations)
+        members = snapshot.members
+        events.push("rollback")
+        throw error
+      }
+    },
+  } as unknown as DataSource
+  const usersService = {
+    findUserById: async (id: string) => {
+      lookups.push(id)
+      return options.user === undefined ? guest : options.user
+    },
+  } as unknown as UsersService
+
+  return {
+    service: new RoomsService(
+      dataSource,
+      usersService,
+      {} as Repository<RoomMember>,
+      {} as Repository<Room>,
+      {} as Repository<Invitation>,
+    ),
+    ops,
+    managers,
+    events,
+    lookups,
+    invitations,
+    getMembers: () => members,
+  }
+}
+
+function assertStatus(status: number, message: string) {
+  return (error: unknown) => {
+    assert.ok(
+      error instanceof NotFoundException || error instanceof ConflictException,
+      `expected an HttpException, got ${inspect(error)}`,
+    )
+    assert.equal(error.getStatus(), status)
+    assert.equal(error.message, message)
+    return true
+  }
+}
+
+test("MAX_MEMBERS_PER_ROOM: four members per room", () => {
+  assert.equal(MAX_MEMBERS_PER_ROOM, 4)
+})
+
+test("RoomsService.acceptInvitation: one transaction, order find -> lock room -> delete -> count -> insert", async () => {
+  const { service, ops, managers, events } = acceptService()
+
+  await service.acceptInvitation(guestId, invitationId)
+
+  assert.equal(managers.length, 1, "exactly one transaction")
+  assert.deepEqual(
+    ops.map(([operation, entity]) => [operation, entity]),
+    [
+      ["findOne", Invitation],
+      ["findOne", Room],
+      ["delete", Invitation],
+      ["count", RoomMember],
+      ["insert", RoomMember],
+    ],
+  )
+  assert.ok(
+    ops.every(([, , , manager]) => manager === managers[0]),
+    "every query goes through the transaction's manager",
+  )
+  assert.deepEqual(events, ["commit"])
+})
+
+test("RoomsService.acceptInvitation: the invitation is looked up by its id and the token's user", async () => {
+  const { service, ops, lookups } = acceptService()
+
+  await service.acceptInvitation(guestId, invitationId)
+
+  assert.deepEqual(lookups, [guestId])
+  const find = ops[0]![2] as FindOneOptions<Invitation>
+  assert.deepEqual(find.where, { id: invitationId, userId: guestId })
+})
+
+test("RoomsService.acceptInvitation: the room row is locked for update, only id, name, createdAt are read", async () => {
+  const { service, ops } = acceptService()
+
+  await service.acceptInvitation(guestId, invitationId)
+
+  const find = ops[1]![2] as FindOneOptions<Room>
+  assert.deepEqual(find.where, { id: roomId })
+  assert.deepEqual(find.lock, { mode: "pessimistic_write" })
+  assert.deepEqual(find.select, { id: true, name: true, createdAt: true })
+})
+
+test("RoomsService.acceptInvitation: deletes this invitation, counts members of its room, inserts the user", async () => {
+  const { service, ops, invitations, getMembers } = acceptService({ members: 2 })
+
+  await service.acceptInvitation(guestId, invitationId)
+
+  assert.deepEqual(ops[2]![2], { id: invitationId })
+  assert.deepEqual((ops[3]![2] as FindManyOptions<RoomMember>).where, { roomId })
+  assert.deepEqual(ops[4]![2], { roomId, userId: guestId })
+  assert.deepEqual(invitations, [], "the invitation is gone")
+  assert.equal(getMembers(), 3)
+})
+
+test("RoomsService.acceptInvitation: returns exactly id, name, createdAt of the room as the client receives them", async () => {
+  const { service } = acceptService()
+
+  const result = await service.acceptInvitation(guestId, invitationId)
+
+  assert.deepEqual(result, { id: roomId, name: "Таверна", createdAt: "2026-12-10T12:00:00.000Z" })
+  assert.equal(RoomResponseSchema.safeParse(result).success, true)
+  assert.ok(!JSON.stringify(result).includes("must not leak"), "game state must not leak")
+})
+
+test("RoomsService.acceptInvitation: someone else's or unknown invitation -> 404, nothing locked or written", async () => {
+  const { service, ops, events, invitations } = acceptService({
+    invitations: [{ id: invitationId, roomId, userId: strangerId }],
+  })
+
+  await assert.rejects(
+    service.acceptInvitation(guestId, invitationId),
+    assertStatus(404, "Invitation not found"),
+  )
+  assert.deepEqual(
+    ops.map(([operation]) => operation),
+    ["findOne"],
+  )
+  assert.deepEqual(events, ["rollback"])
+  assert.equal(invitations.length, 1, "the other user's invitation stays")
+})
+
+test("RoomsService.acceptInvitation: the room is gone -> 404 before delete and insert", async () => {
+  const { service, ops } = acceptService({ room: null })
+
+  await assert.rejects(service.acceptInvitation(guestId, invitationId), (error: unknown) => {
+    assert.ok(error instanceof NotFoundException)
+    return true
+  })
+  assert.deepEqual(
+    ops.map(([operation]) => operation),
+    ["findOne", "findOne"],
+  )
+})
+
+for (const affected of [0, undefined]) {
+  test(`RoomsService.acceptInvitation: delete affected ${String(affected)} (already accepted elsewhere) -> 409, no insert`, async () => {
+    const { service, ops, events } = acceptService({ deleteAffected: affected })
+
+    await assert.rejects(
+      service.acceptInvitation(guestId, invitationId),
+      assertStatus(409, "Invitation is already processed"),
+    )
+    assert.ok(!ops.some(([operation]) => operation === "insert"), "no member row")
+    assert.deepEqual(events, ["rollback"])
+  })
+}
+
+test("RoomsService.acceptInvitation: room full -> 409, no insert, the invitation comes back with the rollback", async () => {
+  const { service, ops, events, invitations, getMembers } = acceptService({
+    members: MAX_MEMBERS_PER_ROOM,
+  })
+
+  await assert.rejects(
+    service.acceptInvitation(guestId, invitationId),
+    assertStatus(409, "Room is full"),
+  )
+  assert.ok(!ops.some(([operation]) => operation === "insert"))
+  assert.deepEqual(events, ["rollback"])
+  assert.deepEqual(
+    invitations,
+    [{ id: invitationId, roomId, userId: guestId }],
+    "the invitation stays",
+  )
+  assert.equal(getMembers(), MAX_MEMBERS_PER_ROOM)
+})
+
+test("RoomsService.acceptInvitation: one free place left -> accepted", async () => {
+  const { service, getMembers } = acceptService({ members: MAX_MEMBERS_PER_ROOM - 1 })
+
+  await service.acceptInvitation(guestId, invitationId)
+
+  assert.equal(getMembers(), MAX_MEMBERS_PER_ROOM)
+})
+
+test("RoomsService.acceptInvitation: insert failing -> error propagates, the invitation comes back", async () => {
+  const { service, events, invitations } = acceptService({
+    insertError: new Error("connection lost"),
+  })
+
+  await assert.rejects(service.acceptInvitation(guestId, invitationId), /connection lost/)
+  assert.deepEqual(events, ["rollback"])
+  assert.equal(invitations.length, 1)
+})
+
+test("RoomsService.acceptInvitation: user no longer exists -> 401 before any transaction", async () => {
+  const { service, managers } = acceptService({ user: null })
+
+  await assert.rejects(service.acceptInvitation(guestId, invitationId), (error: unknown) => {
+    assert.ok(error instanceof UnauthorizedException)
+    assert.equal(error.message, INVALID_ACCESS_TOKEN)
+    return true
+  })
+  assert.equal(managers.length, 0)
+})
+
+test("InvitationsController.acceptInvitation: POST /invitations/:id/accept, 200, protected, :id via UuidPipe", () => {
+  const handler = InvitationsController.prototype.acceptInvitation
+
+  assert.equal(Reflect.getMetadata(METHOD_METADATA, handler), RequestMethod.POST)
+  assert.equal(Reflect.getMetadata(PATH_METADATA, handler), ":id/accept")
+  assert.equal(
+    Reflect.getMetadata(HTTP_CODE_METADATA, handler),
+    200,
+    "an action, not a created resource",
+  )
+  assert.equal(Reflect.getMetadata(IS_PUBLIC_KEY, handler), undefined)
+  assert.equal(Reflect.getMetadata(GUARDS_METADATA, handler), undefined)
+  const args = Object.values(
+    Reflect.getMetadata(ROUTE_ARGS_METADATA, InvitationsController, "acceptInvitation") as Record<
+      string,
+      { index: number; data: unknown; pipes: unknown[] }
+    >,
+  )
+  const idArg = args.find((arg) => arg.data === "id")
+  assert.ok(idArg, "the id param must be bound")
+  assert.equal(idArg.index, 1)
+  assert.ok(idArg.pipes.includes(UuidPipe))
+})
+
+test("InvitationsController.acceptInvitation: Swagger documents :id as a UUID and 200, 400, 401, 404, 409", () => {
+  const handler = InvitationsController.prototype.acceptInvitation
+
+  const responses = Reflect.getMetadata(API_RESPONSE, handler) as Record<string, unknown>
+  assert.deepEqual(Object.keys(responses).sort(), ["200", "400", "401", "404", "409"])
+  const params = Reflect.getMetadata(API_PARAMETERS, handler) as {
+    name: string
+    schema?: { format?: string }
+  }[]
+  assert.equal(params.find((p) => p.name === "id")?.schema?.format, "uuid")
+})
+
+test("InvitationsController.acceptInvitation: passes current user and invitation id, returns the service result", async () => {
+  const received: unknown[] = []
+  const response = { id: roomId, name: "Таверна", createdAt: createdAt.toISOString() }
+  const service = {
+    acceptInvitation: async (...args: unknown[]) => {
+      received.push(args)
+      return response
+    },
+  } as unknown as RoomsService
+
+  const result = await new InvitationsController(service).acceptInvitation(guestId, invitationId)
+
+  assert.deepEqual(received, [[guestId, invitationId]])
+  assert.equal(result, response)
 })

@@ -9,6 +9,7 @@ import {
 import {
   type InvitationCreateResponse,
   type InvitationResponseItem,
+  MAX_MEMBERS_PER_ROOM,
   type RoomCreateBody,
   type RoomResponse,
   type RoomUpdateBody,
@@ -156,6 +157,40 @@ export class RoomsService {
       },
       createdAt: invitation.createdAt.toISOString(),
     }))
+  }
+
+  async acceptInvitation(userId: string, invitationId: string): Promise<RoomResponse> {
+    const user = await this.usersService.findUserById(userId)
+    if (!user) throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
+
+    return await this.dataSource.transaction(async (manager) => {
+      const invitation = await manager.findOne(Invitation, {
+        where: { id: invitationId, userId },
+      })
+      if (!invitation) throw new NotFoundException("Invitation not found")
+
+      // locking room as it's the shared wanted one
+      const room = await manager.findOne(Room, {
+        where: { id: invitation.roomId },
+        select: { id: true, name: true, createdAt: true },
+        lock: { mode: "pessimistic_write" },
+      })
+      if (!room) throw new NotFoundException("Room not found")
+
+      // delete stays before, so if tried to delete twice, insert won't fail with 23505 -> 500
+      const deleteResult = await manager.delete(Invitation, { id: invitationId })
+      if (!deleteResult.affected) throw new ConflictException("Invitation is already processed")
+
+      const members = await manager.count(RoomMember, { where: { roomId: invitation.roomId } })
+      if (members >= MAX_MEMBERS_PER_ROOM) throw new ConflictException("Room is full")
+
+      await manager.insert(RoomMember, { roomId: invitation.roomId, userId })
+      return {
+        id: room.id,
+        name: room.name,
+        createdAt: room.createdAt.toISOString(),
+      }
+    })
   }
 
   // The room if the user owns it; throws 404 if there is no such room, 403 if the user is not the owner.

@@ -1,9 +1,22 @@
-import { Controller, Get } from "@nestjs/common"
-import { ApiOkResponse, ApiUnauthorizedResponse } from "@nestjs/swagger"
+import { Controller, Get, HttpCode, HttpStatus, Param, Post } from "@nestjs/common"
+import {
+  ApiBadRequestResponse,
+  ApiConflictResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiParam,
+  ApiUnauthorizedResponse,
+} from "@nestjs/swagger"
 import { zodToOpenApiSchema } from "../common/utils/zod-to-open-api-schema.js"
-import { type InvitationResponseItem, InvitationsResponseSchema } from "@dnd/shared"
+import {
+  type InvitationResponseItem,
+  InvitationsResponseSchema,
+  type RoomResponse,
+  RoomResponseSchema,
+} from "@dnd/shared"
 import { CurrentUser } from "../auth/guard/current-user.decorator.js"
 import { RoomsService } from "./rooms.service.js"
+import { UuidPipe, UuidSchema } from "../common/pipes/uuid.pipe.js"
 
 @Controller("invitations")
 export class InvitationsController {
@@ -17,5 +30,23 @@ export class InvitationsController {
   @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
   async getInvitations(@CurrentUser() userId: string): Promise<InvitationResponseItem[]> {
     return this.roomsService.getInvitationsForUserId(userId)
+  }
+
+  @Post(":id/accept")
+  @ApiParam({ name: "id", schema: zodToOpenApiSchema(UuidSchema) })
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({
+    schema: zodToOpenApiSchema(RoomResponseSchema),
+    description: "Invitation accepted",
+  })
+  @ApiBadRequestResponse({ description: "Invalid id" })
+  @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
+  @ApiNotFoundResponse({ description: "Invitation not found" })
+  @ApiConflictResponse({ description: "Room is full or invitation is already processed" })
+  async acceptInvitation(
+    @CurrentUser() userId: string,
+    @Param("id", UuidPipe) invitationId: string,
+  ): Promise<RoomResponse> {
+    return this.roomsService.acceptInvitation(userId, invitationId)
   }
 }
