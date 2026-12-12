@@ -10,6 +10,7 @@ import { minutes, ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler"
 import { APP_GUARD } from "@nestjs/core"
 import { AdminModule } from "./admin/admin.module.js"
 import { RoomsModule } from "./rooms/rooms.module.js"
+import { CharacterTemplatesModule } from "./character-templates/character-templates.module.js"
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { RoomsModule } from "./rooms/rooms.module.js"
     AuthModule,
     AdminModule,
     RoomsModule,
+    CharacterTemplatesModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
