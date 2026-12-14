@@ -6,9 +6,9 @@ import {
   UnauthorizedException,
 } from "@nestjs/common"
 import { Reflector } from "@nestjs/core"
-import { INVALID_ACCESS_TOKEN, type RequestWithUserId } from "../../auth/guard/guard.types.js"
+import { INVALID_ACCESS_TOKEN, type RequestWithUserId } from "./guard.types.js"
 import { UsersService } from "../../users/users.service.js"
-import { ROLES_KEY } from "./roles.decorator.js"
+import { ROLES_KEY } from "./decorators/roles.decorator.js"
 import type { UserRole } from "@dnd/shared"
 
 @Injectable()

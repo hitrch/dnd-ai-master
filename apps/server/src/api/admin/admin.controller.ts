@@ -22,8 +22,8 @@ import {
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger"
 import { AdminService } from "./admin.service.js"
-import { Roles } from "./guard/roles.decorator.js"
-import { RolesGuard } from "./guard/roles.guard.js"
+import { Roles } from "../auth/guard/decorators/roles.decorator.js"
+import { RolesGuard } from "../auth/guard/roles.guard.js"
 import {
   type ManagedUser,
   ManagedUserSchema,
@@ -33,7 +33,7 @@ import {
 } from "@dnd/shared"
 import { zodToOpenApiSchema } from "../common/utils/zod-to-open-api-schema.js"
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js"
-import { CurrentUser } from "../auth/guard/current-user.decorator.js"
+import { CurrentUser } from "../auth/guard/decorators/current-user.decorator.js"
 import { UuidPipe, UuidSchema } from "../common/pipes/uuid.pipe.js"
 
 @ApiTags("admin")

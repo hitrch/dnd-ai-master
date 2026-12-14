@@ -3,7 +3,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { ConflictException, RequestMethod, UnauthorizedException } from "@nestjs/common"
 import { HTTP_CODE_METADATA, METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants.js"
-import { IS_PUBLIC_KEY } from "./guard/public.decorator.js"
+import { IS_PUBLIC_KEY } from "./guard/decorators/public.decorator.js"
 import { JwtService } from "@nestjs/jwt"
 import argon2 from "argon2"
 import {

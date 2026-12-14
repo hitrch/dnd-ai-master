@@ -12,7 +12,7 @@ import type { UserRole } from "@dnd/shared"
 import type { UsersService } from "../../users/users.service.js"
 import type { User } from "../../users/user.entity.js"
 import { RolesGuard } from "./roles.guard.js"
-import { ROLES_KEY, Roles } from "./roles.decorator.js"
+import { ROLES_KEY, Roles } from "./decorators/roles.decorator.js"
 
 const id = "8f0e6a8e-1c1b-4d38-9a51-0d6c7d3f2a11"
 

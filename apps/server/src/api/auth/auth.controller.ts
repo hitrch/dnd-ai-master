@@ -35,8 +35,8 @@ import {
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger"
-import { Public } from "./guard/public.decorator.js"
-import { CurrentUser } from "./guard/current-user.decorator.js"
+import { Public } from "./guard/decorators/public.decorator.js"
+import { CurrentUser } from "./guard/decorators/current-user.decorator.js"
 import type { Response, Request } from "express"
 import {
   LOGOUT_HEADERS,

@@ -22,8 +22,8 @@ import type { SessionsService } from "../auth/sessions/sessions.service.js"
 import type { User } from "../users/user.entity.js"
 import { AdminService } from "./admin.service.js"
 import { AdminController } from "./admin.controller.js"
-import { RolesGuard } from "./guard/roles.guard.js"
-import { ROLES_KEY } from "./guard/roles.decorator.js"
+import { RolesGuard } from "../auth/guard/roles.guard.js"
+import { ROLES_KEY } from "../auth/guard/decorators/roles.decorator.js"
 
 const users: User[] = [
   {

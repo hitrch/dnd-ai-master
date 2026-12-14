@@ -23,7 +23,7 @@ import {
   type InvitationCreateBody,
   type InvitationCreateResponse,
 } from "@dnd/shared"
-import { CurrentUser } from "../auth/guard/current-user.decorator.js"
+import { CurrentUser } from "../auth/guard/decorators/current-user.decorator.js"
 import {
   ApiBadRequestResponse,
   ApiBody,

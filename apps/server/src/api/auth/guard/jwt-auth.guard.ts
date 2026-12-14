@@ -6,7 +6,7 @@ import {
 } from "@nestjs/common"
 import { JwtService } from "@nestjs/jwt"
 import { Reflector } from "@nestjs/core"
-import { IS_PUBLIC_KEY } from "./public.decorator.js"
+import { IS_PUBLIC_KEY } from "./decorators/public.decorator.js"
 import { INVALID_ACCESS_TOKEN, JwtPayloadSchema, type RequestWithUserId } from "./guard.types.js"
 
 @Injectable()

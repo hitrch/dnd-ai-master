@@ -15,7 +15,7 @@ import {
   type RoomResponse,
   RoomResponseSchema,
 } from "@dnd/shared"
-import { CurrentUser } from "../auth/guard/current-user.decorator.js"
+import { CurrentUser } from "../auth/guard/decorators/current-user.decorator.js"
 import { RoomsService } from "./rooms.service.js"
 import { UuidPipe, UuidSchema } from "../common/pipes/uuid.pipe.js"
 
