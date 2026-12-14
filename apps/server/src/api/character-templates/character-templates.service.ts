@@ -19,13 +19,7 @@ export class CharacterTemplatesService {
   ): Promise<CharacterTemplateResponse> {
     try {
       const createResult = await this.characterTemplateRepository.save(template)
-      return {
-        id: createResult.id,
-        title: createResult.title,
-        description: createResult.description,
-        data: createResult.data,
-        createdAt: createResult.createdAt.toISOString(),
-      }
+      return this.transformToCharacterTemplateResponse(createResult)
     } catch (e) {
       throw processPostgresError(
         e,
@@ -33,6 +27,25 @@ export class CharacterTemplatesService {
         "Failed to create character template",
         "Title already exists",
       )
+    }
+  }
+
+  async getCharacterTemplates(): Promise<CharacterTemplateResponse[]> {
+    const templates = await this.characterTemplateRepository.find({
+      order: { title: "ASC" },
+    })
+    return templates.map((template) => this.transformToCharacterTemplateResponse(template))
+  }
+
+  private transformToCharacterTemplateResponse(
+    characterTemplate: CharacterTemplate,
+  ): CharacterTemplateResponse {
+    return {
+      id: characterTemplate.id,
+      title: characterTemplate.title,
+      description: characterTemplate.description,
+      data: characterTemplate.data,
+      createdAt: characterTemplate.createdAt.toISOString(),
     }
   }
 }

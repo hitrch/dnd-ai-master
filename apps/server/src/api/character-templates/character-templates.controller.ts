@@ -1,4 +1,4 @@
-import { Body, Controller, Post, UseGuards } from "@nestjs/common"
+import { Body, Controller, Get, Post, UseGuards } from "@nestjs/common"
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js"
 import {
   ApiBadRequestResponse,
@@ -6,6 +6,7 @@ import {
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
+  ApiOkResponse,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger"
 import { zodToOpenApiSchema } from "../common/utils/zod-to-open-api-schema.js"
@@ -15,6 +16,7 @@ import {
   CharacterTemplateCreateBodySchema,
   type CharacterTemplateResponse,
   CharacterTemplateResponseSchema,
+  CharacterTemplatesResponseSchema,
 } from "@dnd/shared"
 import { CharacterTemplatesService } from "./character-templates.service.js"
 import { RolesGuard } from "../auth/guard/roles.guard.js"
@@ -42,5 +44,15 @@ export class CharacterTemplatesController {
     body: CharacterTemplateCreateBody,
   ): Promise<CharacterTemplateResponse> {
     return this.characterTemplatesService.createCharacterTemplate(body)
+  }
+
+  @Get()
+  @ApiOkResponse({
+    schema: zodToOpenApiSchema(CharacterTemplatesResponseSchema),
+    description: "Character templates list",
+  })
+  @ApiUnauthorizedResponse({ description: "Missing or invalid token" })
+  async getCharacterTemplates(): Promise<CharacterTemplateResponse[]> {
+    return this.characterTemplatesService.getCharacterTemplates()
   }
 }

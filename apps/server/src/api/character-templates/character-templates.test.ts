@@ -14,12 +14,18 @@ import {
   Logger,
   RequestMethod,
 } from "@nestjs/common"
-import { getMetadataArgsStorage, QueryFailedError, type Repository } from "typeorm"
+import {
+  getMetadataArgsStorage,
+  QueryFailedError,
+  type FindManyOptions,
+  type Repository,
+} from "typeorm"
 import {
   CharacterTemplateCreateBodySchema,
   CharacterTemplateDataSchema,
   CharacterTemplateDescriptionSchema,
   CharacterTemplateResponseSchema,
+  CharacterTemplatesResponseSchema,
   CharacterTemplateTitleSchema,
   MAX_TEMPLATE_ITEMS,
   type CharacterTemplateCreateBody,
@@ -289,8 +295,9 @@ function mockLoggerError(t: TestContext) {
   return t.mock.method(Logger.prototype, "error", () => {})
 }
 
-function createService(options: { saveError?: Error } = {}) {
+function createService(options: { saveError?: Error; rows?: CharacterTemplate[] } = {}) {
   const saves: unknown[] = []
+  const finds: FindManyOptions<CharacterTemplate>[] = []
   const repository = {
     save: async (data: Record<string, unknown>) => {
       saves.push(data)
@@ -298,8 +305,12 @@ function createService(options: { saveError?: Error } = {}) {
       // What Postgres fills in: generated id and CreateDateColumn.
       return { ...data, id: templateId, createdAt }
     },
+    find: async (findOptions: FindManyOptions<CharacterTemplate>) => {
+      finds.push(findOptions)
+      return options.rows ?? []
+    },
   } as unknown as Repository<CharacterTemplate>
-  return { service: new CharacterTemplatesService(repository), saves }
+  return { service: new CharacterTemplatesService(repository), saves, finds }
 }
 
 test("CharacterTemplatesService.createCharacterTemplate: saves exactly the body; returns exactly what the client gets", async () => {
@@ -441,4 +452,102 @@ test("CharacterTemplatesModule: imports UsersModule, so RolesGuard can get Users
   assert.deepEqual(Reflect.getMetadata("providers", CharacterTemplatesModule), [
     CharacterTemplatesService,
   ])
+})
+
+// --- GET /character-templates ---
+
+function stored(id: string, title: string, created: string): CharacterTemplate {
+  return {
+    id,
+    title,
+    description: `Описание: ${title}`,
+    data: warrior,
+    createdAt: new Date(created),
+  }
+}
+
+test("CharacterTemplatesResponseSchema: accepts an empty list, rejects a Date createdAt", () => {
+  assert.equal(CharacterTemplatesResponseSchema.safeParse([]).success, true)
+  const item = { id: templateId, ...body, createdAt: createdAt.toISOString() }
+  assert.equal(CharacterTemplatesResponseSchema.safeParse([item]).success, true)
+  assert.equal(CharacterTemplatesResponseSchema.safeParse([{ ...item, createdAt }]).success, false)
+})
+
+test("CharacterTemplatesService.getCharacterTemplates: one query for all templates, alphabetical by title", async () => {
+  const { service, finds } = createService()
+
+  await service.getCharacterTemplates()
+
+  assert.equal(finds.length, 1)
+  // title is unique (citext), so it alone gives a stable order: no tie-breaker needed.
+  assert.deepEqual(finds[0]!.order, { title: "ASC" })
+  assert.equal(finds[0]!.where, undefined, "the catalogue is the same for everyone")
+})
+
+test("CharacterTemplatesService.getCharacterTemplates: keeps the database order; each item is exactly what the client gets", async () => {
+  const rows = [
+    stored("44444444-4444-4444-8444-444444444444", "Варвар", "2026-12-14T10:00:00.000Z"),
+    stored(templateId, "Воин-человек", "2026-12-13T10:00:00.000Z"),
+  ]
+  const { service } = createService({ rows })
+
+  const result = await service.getCharacterTemplates()
+
+  assert.deepEqual(
+    result,
+    rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      description: row.description,
+      data: row.data,
+      createdAt: row.createdAt.toISOString(),
+    })),
+  )
+  assert.equal(CharacterTemplatesResponseSchema.safeParse(result).success, true)
+})
+
+test("CharacterTemplatesService.getCharacterTemplates: no templates -> empty list, not an error", async () => {
+  const { service } = createService({ rows: [] })
+  assert.deepEqual(await service.getCharacterTemplates(), [])
+})
+
+test("CharacterTemplatesService: POST and GET build the same item for the same row", async () => {
+  const { service } = createService({
+    rows: [stored(templateId, body.title, createdAt.toISOString())],
+  })
+  const created = await service.createCharacterTemplate({
+    ...body,
+    description: `Описание: ${body.title}`,
+  })
+  const [listed] = await service.getCharacterTemplates()
+  assert.deepEqual(listed, created)
+})
+
+test("CharacterTemplatesController.getCharacterTemplates: GET /character-templates, protected, open to every role", () => {
+  const handler = CharacterTemplatesController.prototype.getCharacterTemplates
+
+  assert.equal(Reflect.getMetadata(METHOD_METADATA, handler), RequestMethod.GET)
+  assert.equal(Reflect.getMetadata(PATH_METADATA, handler), "/")
+  assert.equal(Reflect.getMetadata(IS_PUBLIC_KEY, handler), undefined)
+  // No @Roles: RolesGuard on the class lets it through without a database lookup.
+  assert.equal(Reflect.getMetadata(ROLES_KEY, handler), undefined)
+  assert.equal(Reflect.getMetadata(GUARDS_METADATA, handler), undefined)
+})
+
+test("CharacterTemplatesController.getCharacterTemplates: Swagger documents 200 and 401", () => {
+  const responses = Reflect.getMetadata(
+    API_RESPONSE,
+    CharacterTemplatesController.prototype.getCharacterTemplates,
+  ) as Record<string, unknown>
+
+  assert.deepEqual(Object.keys(responses).sort(), ["200", "401"])
+})
+
+test("CharacterTemplatesController.getCharacterTemplates: returns the service result", async () => {
+  const response = [{ id: templateId, ...body, createdAt: createdAt.toISOString() }]
+  const service = {
+    getCharacterTemplates: async () => response,
+  } as unknown as CharacterTemplatesService
+
+  assert.equal(await new CharacterTemplatesController(service).getCharacterTemplates(), response)
 })

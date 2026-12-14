@@ -41,3 +41,4 @@ export const CharacterTemplateResponseSchema = z.object({
   createdAt: z.iso.datetime(),
 })
 export type CharacterTemplateResponse = z.infer<typeof CharacterTemplateResponseSchema>
+export const CharacterTemplatesResponseSchema = z.array(CharacterTemplateResponseSchema)
