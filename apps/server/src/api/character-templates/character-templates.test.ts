@@ -1,15 +1,41 @@
-import { test } from "node:test"
+import "reflect-metadata"
+import { test, type TestContext } from "node:test"
 import assert from "node:assert/strict"
-import { getMetadataArgsStorage } from "typeorm"
+import { inspect } from "node:util"
 import {
+  GUARDS_METADATA,
+  METHOD_METADATA,
+  PATH_METADATA,
+  ROUTE_ARGS_METADATA,
+} from "@nestjs/common/constants.js"
+import {
+  ConflictException,
+  InternalServerErrorException,
+  Logger,
+  RequestMethod,
+} from "@nestjs/common"
+import { getMetadataArgsStorage, QueryFailedError, type Repository } from "typeorm"
+import {
+  CharacterTemplateCreateBodySchema,
   CharacterTemplateDataSchema,
   CharacterTemplateDescriptionSchema,
+  CharacterTemplateResponseSchema,
   CharacterTemplateTitleSchema,
   MAX_TEMPLATE_ITEMS,
+  type CharacterTemplateCreateBody,
   type CharacterTemplateData,
+  type CharacterTemplateResponse,
 } from "@dnd/shared"
 import { createDataSourceOptions } from "../database/data-source-options.js"
+import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js"
+import { IS_PUBLIC_KEY } from "../auth/guard/decorators/public.decorator.js"
+import { ROLES_KEY } from "../auth/guard/decorators/roles.decorator.js"
+import { RolesGuard } from "../auth/guard/roles.guard.js"
+import { UsersModule } from "../users/users.module.js"
 import { CharacterTemplate } from "./character-template.entity.js"
+import { CharacterTemplatesService } from "./character-templates.service.js"
+import { CharacterTemplatesController } from "./character-templates.controller.js"
+import { CharacterTemplatesModule } from "./character-templates.module.js"
 
 const warrior: CharacterTemplateData = {
   maxHp: 12,
@@ -184,11 +210,235 @@ test("CharacterTemplate: registered for migrations and the app", () => {
   assert.equal(table?.name, "character_templates")
 })
 
-test("CharacterTemplate: column lengths match the shared schemas; title is unique; data is jsonb", () => {
-  assert.equal(column("title")?.options.length, 50)
+test("CharacterTemplate: title is case-insensitive unique citext (length kept by Zod); description length matches; data is jsonb", () => {
+  assert.equal(column("title")?.options.type, "citext")
+  assert.equal(column("title")?.options.length, undefined)
   assert.equal(column("title")?.options.unique, true)
   assert.equal(column("description")?.options.length, 500)
   assert.equal(column("data")?.options.type, "jsonb")
   assert.equal(CharacterTemplateTitleSchema.maxLength, 50)
   assert.equal(CharacterTemplateDescriptionSchema.maxLength, 500)
+})
+
+// --- POST /character-templates: schemas ---
+
+const templateId = "33333333-3333-4333-8333-333333333333"
+const createdAt = new Date("2026-12-14T12:00:00.000Z")
+
+const body: CharacterTemplateCreateBody = {
+  title: "Воин-человек",
+  description: "Крепкий боец ближнего боя.",
+  data: warrior,
+}
+
+test("CharacterTemplateCreateBodySchema: trims title and description, checks data, strips other fields", () => {
+  const parsed = CharacterTemplateCreateBodySchema.parse({
+    title: "  Воин-человек ",
+    description: " Крепкий боец ближнего боя. ",
+    data: warrior,
+    id: templateId,
+    createdAt: createdAt.toISOString(),
+  })
+  assert.deepEqual(parsed, body)
+})
+
+test("CharacterTemplateCreateBodySchema: every field is required; bad data is rejected", () => {
+  for (const key of Object.keys(body)) {
+    const copy: Record<string, unknown> = { ...body }
+    delete copy[key]
+    assert.equal(CharacterTemplateCreateBodySchema.safeParse(copy).success, false, key)
+  }
+  assert.equal(
+    CharacterTemplateCreateBodySchema.safeParse({ ...body, title: "   " }).success,
+    false,
+  )
+  assert.equal(
+    CharacterTemplateCreateBodySchema.safeParse({
+      ...body,
+      data: { ...warrior, skills: { stelth: 3 } },
+    }).success,
+    false,
+  )
+})
+
+test("CharacterTemplateResponseSchema: has the id; createdAt is an ISO string, not a Date", () => {
+  const response = { id: templateId, ...body, createdAt: createdAt.toISOString() }
+  assert.equal(CharacterTemplateResponseSchema.safeParse(response).success, true)
+  assert.equal(CharacterTemplateResponseSchema.safeParse({ ...response, createdAt }).success, false)
+  const { id: _id, ...withoutId } = response
+  assert.equal(CharacterTemplateResponseSchema.safeParse(withoutId).success, false)
+})
+
+// --- POST /character-templates: service ---
+
+// Same shape TypeORM produces when pg rejects the INSERT.
+function templateInsertFailed(code: string): QueryFailedError {
+  const driverError = Object.assign(new Error(`database error ${code}`), {
+    code,
+    table: "character_templates",
+    detail: `Key (title)=(Воин-человек) already exists.`,
+  })
+  return new QueryFailedError(
+    'INSERT INTO "character_templates"("id", "title", "description", "data", "created_at") VALUES (DEFAULT, $1, $2, $3, DEFAULT)',
+    [body.title, body.description, JSON.stringify(body.data)],
+    driverError,
+  )
+}
+
+function mockLoggerError(t: TestContext) {
+  return t.mock.method(Logger.prototype, "error", () => {})
+}
+
+function createService(options: { saveError?: Error } = {}) {
+  const saves: unknown[] = []
+  const repository = {
+    save: async (data: Record<string, unknown>) => {
+      saves.push(data)
+      if (options.saveError !== undefined) throw options.saveError
+      // What Postgres fills in: generated id and CreateDateColumn.
+      return { ...data, id: templateId, createdAt }
+    },
+  } as unknown as Repository<CharacterTemplate>
+  return { service: new CharacterTemplatesService(repository), saves }
+}
+
+test("CharacterTemplatesService.createCharacterTemplate: saves exactly the body; returns exactly what the client gets", async () => {
+  const { service, saves } = createService()
+
+  const result = await service.createCharacterTemplate(body)
+
+  assert.deepEqual(saves, [body])
+  const expected: CharacterTemplateResponse = {
+    id: templateId,
+    title: body.title,
+    description: body.description,
+    data: body.data,
+    createdAt: createdAt.toISOString(),
+  }
+  assert.deepEqual(result, expected)
+  assert.equal(CharacterTemplateResponseSchema.safeParse(result).success, true)
+})
+
+test("CharacterTemplatesService.createCharacterTemplate: title taken (23505, any case — citext) -> 409, nothing logged", async (t) => {
+  const loggerError = mockLoggerError(t)
+  const { service } = createService({ saveError: templateInsertFailed("23505") })
+
+  await assert.rejects(service.createCharacterTemplate(body), (error: unknown) => {
+    assert.ok(error instanceof ConflictException, "expected ConflictException")
+    assert.equal(error.getStatus(), 409)
+    assert.match(error.message, /title/i)
+    return true
+  })
+  assert.equal(loggerError.mock.callCount(), 0)
+})
+
+test("CharacterTemplatesService.createCharacterTemplate: other database error -> 500 with a log line naming the code", async (t) => {
+  const loggerError = mockLoggerError(t)
+  const { service } = createService({ saveError: templateInsertFailed("22P02") })
+
+  await assert.rejects(service.createCharacterTemplate(body), (error: unknown) => {
+    assert.ok(
+      error instanceof InternalServerErrorException,
+      "expected InternalServerErrorException",
+    )
+    assert.match(error.message, /template/i)
+    return true
+  })
+  assert.equal(loggerError.mock.callCount(), 1)
+  assert.ok(inspect(loggerError.mock.calls[0]!.arguments).includes("22P02"))
+})
+
+test("CharacterTemplatesService.createCharacterTemplate: non-database error is rethrown as is", async (t) => {
+  mockLoggerError(t)
+  const original = new Error("connection terminated unexpectedly")
+  const { service } = createService({ saveError: original })
+
+  await assert.rejects(service.createCharacterTemplate(body), (error: unknown) => {
+    assert.equal(error, original)
+    return true
+  })
+})
+
+// --- POST /character-templates: controller and module ---
+
+// @nestjs/swagger does not export its metadata keys (DECORATORS lives under dist/, closed by "exports").
+const API_RESPONSE = "swagger/apiResponse"
+
+test("CharacterTemplatesController.createCharacterTemplate: POST /character-templates, protected (no @Public)", () => {
+  const handler = CharacterTemplatesController.prototype.createCharacterTemplate
+
+  assert.equal(
+    Reflect.getMetadata(PATH_METADATA, CharacterTemplatesController),
+    "character-templates",
+  )
+  assert.equal(Reflect.getMetadata(METHOD_METADATA, handler), RequestMethod.POST)
+  assert.equal(Reflect.getMetadata(PATH_METADATA, handler), "/")
+  assert.equal(Reflect.getMetadata(IS_PUBLIC_KEY, handler), undefined)
+  assert.equal(Reflect.getMetadata(IS_PUBLIC_KEY, CharacterTemplatesController), undefined)
+})
+
+test("CharacterTemplatesController: RolesGuard on the class, the admin role only on the write method", () => {
+  // @Roles without RolesGuard is plain metadata nobody reads: the route would be open to everyone.
+  assert.deepEqual(Reflect.getMetadata(GUARDS_METADATA, CharacterTemplatesController), [RolesGuard])
+  assert.deepEqual(
+    Reflect.getMetadata(ROLES_KEY, CharacterTemplatesController.prototype.createCharacterTemplate),
+    ["admin"],
+  )
+  // No class-level role: reading (GET, next step) must stay open to every signed-in user.
+  assert.equal(Reflect.getMetadata(ROLES_KEY, CharacterTemplatesController), undefined)
+})
+
+test("CharacterTemplatesController.createCharacterTemplate: the body is validated with CharacterTemplateCreateBodySchema", () => {
+  const args = Object.values(
+    Reflect.getMetadata(
+      ROUTE_ARGS_METADATA,
+      CharacterTemplatesController,
+      "createCharacterTemplate",
+    ) as Record<string, { index: number; pipes: unknown[] }>,
+  )
+  const bodyArg = args.find((arg) => arg.index === 0)
+
+  assert.ok(bodyArg, "the body must be the first argument")
+  assert.equal(bodyArg.pipes.length, 1)
+  const pipe = bodyArg.pipes[0]
+  assert.ok(pipe instanceof ZodValidationPipe)
+  assert.deepEqual(pipe.transform({ ...body, title: ` ${body.title} ` }), body)
+  assert.throws(() => pipe.transform({ ...body, data: { ...warrior, inventory: "none" } }))
+})
+
+test("CharacterTemplatesController.createCharacterTemplate: passes the body, returns the service result", async () => {
+  const received: unknown[] = []
+  const response = { id: templateId, ...body, createdAt: createdAt.toISOString() }
+  const service = {
+    createCharacterTemplate: async (...args: unknown[]) => {
+      received.push(args)
+      return response
+    },
+  } as unknown as CharacterTemplatesService
+
+  const result = await new CharacterTemplatesController(service).createCharacterTemplate(body)
+
+  assert.deepEqual(received, [[body]])
+  assert.equal(result, response)
+})
+
+test("CharacterTemplatesController.createCharacterTemplate: Swagger documents 201, 400, 401, 403 and 409", () => {
+  const responses = Reflect.getMetadata(
+    API_RESPONSE,
+    CharacterTemplatesController.prototype.createCharacterTemplate,
+  ) as Record<string, unknown>
+
+  assert.deepEqual(Object.keys(responses).sort(), ["201", "400", "401", "403", "409"])
+})
+
+test("CharacterTemplatesModule: imports UsersModule, so RolesGuard can get UsersService", () => {
+  // RolesGuard is created in the controller's module; AuthModule does not export UsersService.
+  const imports = Reflect.getMetadata("imports", CharacterTemplatesModule) as unknown[]
+  assert.ok(imports.includes(UsersModule))
+  assert.deepEqual(Reflect.getMetadata("controllers", CharacterTemplatesModule), [
+    CharacterTemplatesController,
+  ])
+  assert.deepEqual(Reflect.getMetadata("providers", CharacterTemplatesModule), [
+    CharacterTemplatesService,
+  ])
 })

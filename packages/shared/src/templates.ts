@@ -25,3 +25,19 @@ export const CharacterTemplateDataSchema = z.object({
   inventory: z.array(ItemWithoutIdSchema).max(MAX_TEMPLATE_ITEMS),
 })
 export type CharacterTemplateData = z.infer<typeof CharacterTemplateDataSchema>
+
+export const CharacterTemplateCreateBodySchema = z.object({
+  title: CharacterTemplateTitleSchema,
+  description: CharacterTemplateDescriptionSchema,
+  data: CharacterTemplateDataSchema,
+})
+export type CharacterTemplateCreateBody = z.infer<typeof CharacterTemplateCreateBodySchema>
+
+export const CharacterTemplateResponseSchema = z.object({
+  id: z.uuid(),
+  title: CharacterTemplateTitleSchema,
+  description: CharacterTemplateDescriptionSchema,
+  data: CharacterTemplateDataSchema,
+  createdAt: z.iso.datetime(),
+})
+export type CharacterTemplateResponse = z.infer<typeof CharacterTemplateResponseSchema>
