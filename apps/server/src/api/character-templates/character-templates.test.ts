@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import { inspect } from "node:util"
 import {
   GUARDS_METADATA,
+  HTTP_CODE_METADATA,
   METHOD_METADATA,
   PATH_METADATA,
   ROUTE_ARGS_METADATA,
@@ -307,8 +308,11 @@ function createService(
     affected?: number
     // undefined: findOneBy finds nothing (the row vanished after the UPDATE).
     foundRow?: CharacterTemplate
+    deleteAffected?: number
+    deleteError?: Error
   } = {},
 ) {
+  const deletes: unknown[] = []
   const saves: unknown[] = []
   const finds: FindManyOptions<CharacterTemplate>[] = []
   const updates: unknown[][] = []
@@ -319,6 +323,11 @@ function createService(
       if (options.updateError !== undefined) throw options.updateError
       // Postgres UPDATE: affected is set, raw is empty (no RETURNING).
       return { affected: options.affected ?? 1, raw: [], generatedMaps: [] }
+    },
+    delete: async (where: unknown) => {
+      deletes.push(where)
+      if (options.deleteError !== undefined) throw options.deleteError
+      return { affected: options.deleteAffected ?? 1, raw: [] }
     },
     findOneBy: async (where: unknown) => {
       findOneBys.push(where)
@@ -341,6 +350,7 @@ function createService(
     finds,
     updates,
     findOneBys,
+    deletes,
   }
 }
 
@@ -810,4 +820,83 @@ test("CharacterTemplatesController.updateCharacterTemplate: Swagger documents 20
   ) as Record<string, unknown>
 
   assert.deepEqual(Object.keys(responses).sort(), ["200", "400", "401", "403", "404", "409"])
+})
+
+// --- DELETE /character-templates/:id ---
+
+test("CharacterTemplatesService.deleteCharacterTemplate: one DELETE by id, no read before it", async () => {
+  const { service, deletes, findOneBys, finds } = createService()
+
+  const result = await service.deleteCharacterTemplate(templateId)
+
+  assert.equal(result, undefined)
+  assert.deepEqual(deletes, [{ id: templateId }])
+  assert.deepEqual(findOneBys, [])
+  assert.deepEqual(finds, [])
+})
+
+test("CharacterTemplatesService.deleteCharacterTemplate: nothing deleted (missing or already deleted) -> 404 naming the template", async () => {
+  const { service } = createService({ deleteAffected: 0 })
+
+  await assert.rejects(service.deleteCharacterTemplate(templateId), (error: unknown) => {
+    assert.ok(error instanceof NotFoundException, "expected NotFoundException")
+    assert.equal(error.getStatus(), 404)
+    assert.match(error.message, /template/i)
+    assert.doesNotMatch(error.message, /invitation/i)
+    return true
+  })
+})
+
+test("CharacterTemplatesService.deleteCharacterTemplate: a database error is not turned into 404", async () => {
+  const original = new Error("connection terminated unexpectedly")
+  const { service } = createService({ deleteError: original })
+
+  await assert.rejects(service.deleteCharacterTemplate(templateId), (error: unknown) => {
+    assert.equal(error, original)
+    return true
+  })
+})
+
+test("CharacterTemplatesController.deleteCharacterTemplate: DELETE /character-templates/:id, 204, admin only, :id via UuidPipe", () => {
+  const handler = CharacterTemplatesController.prototype.deleteCharacterTemplate
+
+  assert.equal(Reflect.getMetadata(METHOD_METADATA, handler), RequestMethod.DELETE)
+  assert.equal(Reflect.getMetadata(PATH_METADATA, handler), ":id")
+  assert.equal(Reflect.getMetadata(HTTP_CODE_METADATA, handler), 204)
+  assert.equal(Reflect.getMetadata(IS_PUBLIC_KEY, handler), undefined)
+  assert.deepEqual(Reflect.getMetadata(ROLES_KEY, handler), ["admin"])
+
+  const args = Object.values(
+    Reflect.getMetadata(
+      ROUTE_ARGS_METADATA,
+      CharacterTemplatesController,
+      "deleteCharacterTemplate",
+    ) as Record<string, { index: number; data: unknown; pipes: unknown[] }>,
+  )
+  assert.equal(args.length, 1)
+  assert.equal(args[0]!.data, "id")
+  assert.deepEqual(args[0]!.pipes, [UuidPipe])
+})
+
+test("CharacterTemplatesController.deleteCharacterTemplate: passes the id, returns nothing", async () => {
+  const received: unknown[] = []
+  const service = {
+    deleteCharacterTemplate: async (...args: unknown[]) => {
+      received.push(args)
+    },
+  } as unknown as CharacterTemplatesService
+
+  const result = await new CharacterTemplatesController(service).deleteCharacterTemplate(templateId)
+
+  assert.deepEqual(received, [[templateId]])
+  assert.equal(result, undefined)
+})
+
+test("CharacterTemplatesController.deleteCharacterTemplate: Swagger documents 204, 400, 401, 403 and 404", () => {
+  const responses = Reflect.getMetadata(
+    API_RESPONSE,
+    CharacterTemplatesController.prototype.deleteCharacterTemplate,
+  ) as Record<string, unknown>
+
+  assert.deepEqual(Object.keys(responses).sort(), ["204", "400", "401", "403", "404"])
 })

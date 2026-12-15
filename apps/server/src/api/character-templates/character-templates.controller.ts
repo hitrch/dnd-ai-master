@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from "@nestjs/common"
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from "@nestjs/common"
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js"
 import {
   ApiBadRequestResponse,
@@ -6,6 +17,7 @@ import {
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiParam,
@@ -82,5 +94,20 @@ export class CharacterTemplatesController {
     body: CharacterTemplateUpdateBody,
   ): Promise<CharacterTemplateResponse> {
     return this.characterTemplatesService.updateCharacterTemplate(templateId, body)
+  }
+
+  @Delete(":id")
+  @Roles("admin")
+  @ApiParam({ name: "id", schema: zodToOpenApiSchema(UuidSchema) })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse({ description: "Template deleted" })
+  @ApiBadRequestResponse({ description: "Invalid id" })
+  @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
+  @ApiNotFoundResponse({ description: "Character template not found" })
+  @ApiForbiddenResponse({
+    description: "User does not have the required role",
+  })
+  async deleteCharacterTemplate(@Param("id", UuidPipe) templateId: string): Promise<void> {
+    await this.characterTemplatesService.deleteCharacterTemplate(templateId)
   }
 }

@@ -63,10 +63,15 @@ export class CharacterTemplatesService {
         "Title already exists",
       )
     }
-    if (!updateResult.affected) throw new NotFoundException("Template not found")
+    if (!updateResult.affected) throw new NotFoundException("Character template not found")
     const updatedTemplate = await this.characterTemplateRepository.findOneBy({ id: templateId })
-    if (!updatedTemplate) throw new Error("Template deleted amid update")
+    if (!updatedTemplate) throw new Error("Character template deleted amid update")
     return this.transformToCharacterTemplateResponse(updatedTemplate)
+  }
+
+  async deleteCharacterTemplate(templateId: string): Promise<void> {
+    const deleteResult = await this.characterTemplateRepository.delete({ id: templateId })
+    if (!deleteResult.affected) throw new NotFoundException("Character template not found")
   }
 
   private transformToCharacterTemplateResponse(
