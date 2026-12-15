@@ -42,3 +42,11 @@ export const CharacterTemplateResponseSchema = z.object({
 })
 export type CharacterTemplateResponse = z.infer<typeof CharacterTemplateResponseSchema>
 export const CharacterTemplatesResponseSchema = z.array(CharacterTemplateResponseSchema)
+
+export const CharacterTemplateUpdateBodySchema = CharacterTemplateCreateBodySchema.partial().refine(
+  (data) => {
+    return Object.keys(data).length > 0
+  },
+  { error: "Request body must contain at least one field" },
+)
+export type CharacterTemplateUpdateBody = z.infer<typeof CharacterTemplateUpdateBodySchema>

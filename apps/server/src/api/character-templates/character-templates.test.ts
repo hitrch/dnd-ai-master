@@ -10,8 +10,10 @@ import {
 } from "@nestjs/common/constants.js"
 import {
   ConflictException,
+  HttpException,
   InternalServerErrorException,
   Logger,
+  NotFoundException,
   RequestMethod,
 } from "@nestjs/common"
 import {
@@ -27,6 +29,7 @@ import {
   CharacterTemplateResponseSchema,
   CharacterTemplatesResponseSchema,
   CharacterTemplateTitleSchema,
+  CharacterTemplateUpdateBodySchema,
   MAX_TEMPLATE_ITEMS,
   type CharacterTemplateCreateBody,
   type CharacterTemplateData,
@@ -34,6 +37,7 @@ import {
 } from "@dnd/shared"
 import { createDataSourceOptions } from "../database/data-source-options.js"
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js"
+import { UuidPipe } from "../common/pipes/uuid.pipe.js"
 import { IS_PUBLIC_KEY } from "../auth/guard/decorators/public.decorator.js"
 import { ROLES_KEY } from "../auth/guard/decorators/roles.decorator.js"
 import { RolesGuard } from "../auth/guard/roles.guard.js"
@@ -295,10 +299,31 @@ function mockLoggerError(t: TestContext) {
   return t.mock.method(Logger.prototype, "error", () => {})
 }
 
-function createService(options: { saveError?: Error; rows?: CharacterTemplate[] } = {}) {
+function createService(
+  options: {
+    saveError?: Error
+    rows?: CharacterTemplate[]
+    updateError?: Error
+    affected?: number
+    // undefined: findOneBy finds nothing (the row vanished after the UPDATE).
+    foundRow?: CharacterTemplate
+  } = {},
+) {
   const saves: unknown[] = []
   const finds: FindManyOptions<CharacterTemplate>[] = []
+  const updates: unknown[][] = []
+  const findOneBys: unknown[] = []
   const repository = {
+    update: async (...args: unknown[]) => {
+      updates.push(args)
+      if (options.updateError !== undefined) throw options.updateError
+      // Postgres UPDATE: affected is set, raw is empty (no RETURNING).
+      return { affected: options.affected ?? 1, raw: [], generatedMaps: [] }
+    },
+    findOneBy: async (where: unknown) => {
+      findOneBys.push(where)
+      return options.foundRow ?? null
+    },
     save: async (data: Record<string, unknown>) => {
       saves.push(data)
       if (options.saveError !== undefined) throw options.saveError
@@ -310,7 +335,13 @@ function createService(options: { saveError?: Error; rows?: CharacterTemplate[] 
       return options.rows ?? []
     },
   } as unknown as Repository<CharacterTemplate>
-  return { service: new CharacterTemplatesService(repository), saves, finds }
+  return {
+    service: new CharacterTemplatesService(repository),
+    saves,
+    finds,
+    updates,
+    findOneBys,
+  }
 }
 
 test("CharacterTemplatesService.createCharacterTemplate: saves exactly the body; returns exactly what the client gets", async () => {
@@ -395,7 +426,7 @@ test("CharacterTemplatesController: RolesGuard on the class, the admin role only
     Reflect.getMetadata(ROLES_KEY, CharacterTemplatesController.prototype.createCharacterTemplate),
     ["admin"],
   )
-  // No class-level role: reading (GET, next step) must stay open to every signed-in user.
+  // No class-level role: reading (GET) must stay open to every signed-in user.
   assert.equal(Reflect.getMetadata(ROLES_KEY, CharacterTemplatesController), undefined)
 })
 
@@ -550,4 +581,233 @@ test("CharacterTemplatesController.getCharacterTemplates: returns the service re
   } as unknown as CharacterTemplatesService
 
   assert.equal(await new CharacterTemplatesController(service).getCharacterTemplates(), response)
+})
+
+// --- PATCH /character-templates/:id: schema ---
+
+test("CharacterTemplateUpdateBodySchema: any single field is enough; fields keep their rules (trim)", () => {
+  assert.deepEqual(CharacterTemplateUpdateBodySchema.parse({ title: "  Варвар " }), {
+    title: "Варвар",
+  })
+  assert.deepEqual(CharacterTemplateUpdateBodySchema.parse({ description: " Злой. " }), {
+    description: "Злой.",
+  })
+  assert.deepEqual(CharacterTemplateUpdateBodySchema.parse({ data: warrior }), { data: warrior })
+  assert.deepEqual(CharacterTemplateUpdateBodySchema.parse(body), body)
+})
+
+test("CharacterTemplateUpdateBodySchema: an empty body is rejected with a clear message", () => {
+  const result = CharacterTemplateUpdateBodySchema.safeParse({})
+  assert.equal(result.success, false)
+  assert.match(result.error.issues[0]!.message, /at least one field/i)
+})
+
+test("CharacterTemplateUpdateBodySchema: only unknown fields -> stripped -> empty -> rejected", () => {
+  assert.equal(CharacterTemplateUpdateBodySchema.safeParse({ foo: 1 }).success, false)
+  assert.equal(CharacterTemplateUpdateBodySchema.safeParse({ id: templateId }).success, false)
+})
+
+test("CharacterTemplateUpdateBodySchema: a present field must be valid; null is not 'absent'", () => {
+  const invalid: Record<string, unknown>[] = [
+    { title: "   " },
+    { title: "x".repeat(51) },
+    { description: "" },
+    { title: null },
+    { data: null },
+    { title: "Варвар", description: "x".repeat(501) },
+  ]
+  for (const patch of invalid) {
+    assert.equal(
+      CharacterTemplateUpdateBodySchema.safeParse(patch).success,
+      false,
+      JSON.stringify(patch),
+    )
+  }
+})
+
+test("CharacterTemplateUpdateBodySchema: data is replaced whole, a partial data is rejected", () => {
+  assert.equal(CharacterTemplateUpdateBodySchema.safeParse({ data: { maxHp: 20 } }).success, false)
+  assert.equal(
+    CharacterTemplateUpdateBodySchema.safeParse({ data: { ...warrior, skills: { stelth: 1 } } })
+      .success,
+    false,
+  )
+})
+
+// --- PATCH /character-templates/:id: service ---
+
+const updatedRow = stored(templateId, "Варвар", createdAt.toISOString())
+
+test("CharacterTemplatesService.updateCharacterTemplate: UPDATE by id with exactly the known fields; absent ones are undefined (TypeORM skips them)", async () => {
+  const { service, updates } = createService({ foundRow: updatedRow })
+  // Extra fields cannot come through the pipe; this checks the object is built explicitly.
+  const patch = { title: "Варвар", id: "55555555-5555-4555-8555-555555555555" }
+
+  await service.updateCharacterTemplate(templateId, patch)
+
+  assert.equal(updates.length, 1)
+  assert.deepEqual(updates[0], [
+    { id: templateId },
+    { title: "Варвар", description: undefined, data: undefined },
+  ])
+})
+
+test("CharacterTemplatesService.updateCharacterTemplate: reads the row back by id and returns exactly what the client gets", async () => {
+  const { service, findOneBys } = createService({ foundRow: updatedRow })
+
+  const result = await service.updateCharacterTemplate(templateId, { title: "Варвар" })
+
+  assert.deepEqual(findOneBys, [{ id: templateId }])
+  const expected: CharacterTemplateResponse = {
+    id: templateId,
+    title: updatedRow.title,
+    description: updatedRow.description,
+    data: updatedRow.data,
+    createdAt: createdAt.toISOString(),
+  }
+  assert.deepEqual(result, expected)
+  assert.equal(CharacterTemplateResponseSchema.safeParse(result).success, true)
+})
+
+test("CharacterTemplatesService.updateCharacterTemplate: no such template (affected 0) -> 404, no read-back", async (t) => {
+  const loggerError = mockLoggerError(t)
+  const { service, findOneBys } = createService({ affected: 0, foundRow: updatedRow })
+
+  await assert.rejects(
+    service.updateCharacterTemplate(templateId, { title: "Варвар" }),
+    (error: unknown) => {
+      assert.ok(error instanceof NotFoundException, "expected NotFoundException")
+      assert.equal(error.getStatus(), 404)
+      assert.match(error.message, /template/i)
+      return true
+    },
+  )
+  assert.deepEqual(findOneBys, [])
+  assert.equal(loggerError.mock.callCount(), 0)
+})
+
+test("CharacterTemplatesService.updateCharacterTemplate: title taken by another template (23505) -> 409, nothing logged", async (t) => {
+  const loggerError = mockLoggerError(t)
+  const { service, findOneBys } = createService({ updateError: templateInsertFailed("23505") })
+
+  await assert.rejects(
+    service.updateCharacterTemplate(templateId, { title: "Варвар" }),
+    (error: unknown) => {
+      assert.ok(error instanceof ConflictException, "expected ConflictException")
+      assert.match(error.message, /title/i)
+      return true
+    },
+  )
+  assert.deepEqual(findOneBys, [])
+  assert.equal(loggerError.mock.callCount(), 0)
+})
+
+test("CharacterTemplatesService.updateCharacterTemplate: other database error -> 500 with a log line naming the code", async (t) => {
+  const loggerError = mockLoggerError(t)
+  const { service } = createService({ updateError: templateInsertFailed("22P02") })
+
+  await assert.rejects(
+    service.updateCharacterTemplate(templateId, { title: "Варвар" }),
+    (error: unknown) => {
+      assert.ok(
+        error instanceof InternalServerErrorException,
+        "expected InternalServerErrorException",
+      )
+      assert.match(error.message, /template/i)
+      return true
+    },
+  )
+  assert.equal(loggerError.mock.callCount(), 1)
+  assert.ok(inspect(loggerError.mock.calls[0]!.arguments).includes("22P02"))
+})
+
+test("CharacterTemplatesService.updateCharacterTemplate: non-database error is rethrown as is", async (t) => {
+  mockLoggerError(t)
+  const original = new Error("connection terminated unexpectedly")
+  const { service } = createService({ updateError: original })
+
+  await assert.rejects(
+    service.updateCharacterTemplate(templateId, { title: "Варвар" }),
+    (error: unknown) => {
+      assert.equal(error, original)
+      return true
+    },
+  )
+})
+
+test("CharacterTemplatesService.updateCharacterTemplate: row deleted between UPDATE and read-back -> a plain error (500), not a client error", async () => {
+  const { service } = createService({ affected: 1 })
+
+  await assert.rejects(
+    service.updateCharacterTemplate(templateId, { title: "Варвар" }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error)
+      assert.ok(!(error instanceof HttpException), "decided: not a 4xx")
+      assert.match(error.message, /deleted/i)
+      return true
+    },
+  )
+})
+
+// --- PATCH /character-templates/:id: controller ---
+
+test("CharacterTemplatesController.updateCharacterTemplate: PATCH /character-templates/:id, admin only, not public", () => {
+  const handler = CharacterTemplatesController.prototype.updateCharacterTemplate
+
+  assert.equal(Reflect.getMetadata(METHOD_METADATA, handler), RequestMethod.PATCH)
+  assert.equal(Reflect.getMetadata(PATH_METADATA, handler), ":id")
+  assert.equal(Reflect.getMetadata(IS_PUBLIC_KEY, handler), undefined)
+  assert.deepEqual(Reflect.getMetadata(ROLES_KEY, handler), ["admin"])
+})
+
+test("CharacterTemplatesController.updateCharacterTemplate: :id via UuidPipe, body via CharacterTemplateUpdateBodySchema", () => {
+  const args = Object.values(
+    Reflect.getMetadata(
+      ROUTE_ARGS_METADATA,
+      CharacterTemplatesController,
+      "updateCharacterTemplate",
+    ) as Record<string, { index: number; data: unknown; pipes: unknown[] }>,
+  )
+  const idArg = args.find((arg) => arg.data === "id")
+  assert.ok(idArg, "the id path param must be bound with @Param('id')")
+  assert.equal(idArg.index, 0)
+  assert.deepEqual(idArg.pipes, [UuidPipe])
+
+  const bodyArg = args.find((arg) => arg.index === 1)
+  assert.ok(bodyArg, "the body must be the second argument")
+  assert.equal(bodyArg.data, undefined, "the whole body, not one field")
+  assert.equal(bodyArg.pipes.length, 1)
+  const pipe = bodyArg.pipes[0]
+  assert.ok(pipe instanceof ZodValidationPipe)
+  assert.deepEqual(pipe.transform({ title: " Варвар " }), { title: "Варвар" })
+  assert.throws(() => pipe.transform({}))
+})
+
+test("CharacterTemplatesController.updateCharacterTemplate: passes id and body, returns the service result", async () => {
+  const received: unknown[] = []
+  const response = { id: templateId, ...body, createdAt: createdAt.toISOString() }
+  const service = {
+    updateCharacterTemplate: async (...args: unknown[]) => {
+      received.push(args)
+      return response
+    },
+  } as unknown as CharacterTemplatesService
+  const patch = { title: "Варвар" }
+
+  const result = await new CharacterTemplatesController(service).updateCharacterTemplate(
+    templateId,
+    patch,
+  )
+
+  assert.deepEqual(received, [[templateId, patch]])
+  assert.equal(result, response)
+})
+
+test("CharacterTemplatesController.updateCharacterTemplate: Swagger documents 200, 400, 401, 403, 404 and 409", () => {
+  const responses = Reflect.getMetadata(
+    API_RESPONSE,
+    CharacterTemplatesController.prototype.updateCharacterTemplate,
+  ) as Record<string, unknown>
+
+  assert.deepEqual(Object.keys(responses).sort(), ["200", "400", "401", "403", "404", "409"])
 })

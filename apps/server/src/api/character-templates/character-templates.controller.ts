@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, UseGuards } from "@nestjs/common"
+import { Body, Controller, Get, Param, Patch, Post, UseGuards } from "@nestjs/common"
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js"
 import {
   ApiBadRequestResponse,
@@ -6,7 +6,9 @@ import {
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
+  ApiNotFoundResponse,
   ApiOkResponse,
+  ApiParam,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger"
 import { zodToOpenApiSchema } from "../common/utils/zod-to-open-api-schema.js"
@@ -17,9 +19,12 @@ import {
   type CharacterTemplateResponse,
   CharacterTemplateResponseSchema,
   CharacterTemplatesResponseSchema,
+  type CharacterTemplateUpdateBody,
+  CharacterTemplateUpdateBodySchema,
 } from "@dnd/shared"
 import { CharacterTemplatesService } from "./character-templates.service.js"
 import { RolesGuard } from "../auth/guard/roles.guard.js"
+import { UuidPipe, UuidSchema } from "../common/pipes/uuid.pipe.js"
 
 @UseGuards(RolesGuard)
 @Controller("character-templates")
@@ -54,5 +59,28 @@ export class CharacterTemplatesController {
   @ApiUnauthorizedResponse({ description: "Missing or invalid token" })
   async getCharacterTemplates(): Promise<CharacterTemplateResponse[]> {
     return this.characterTemplatesService.getCharacterTemplates()
+  }
+
+  @Patch(":id")
+  @Roles("admin")
+  @ApiParam({ name: "id", schema: zodToOpenApiSchema(UuidSchema) })
+  @ApiBody({ schema: zodToOpenApiSchema(CharacterTemplateUpdateBodySchema) })
+  @ApiOkResponse({
+    schema: zodToOpenApiSchema(CharacterTemplateResponseSchema),
+    description: "Character template updated",
+  })
+  @ApiBadRequestResponse({ description: "Request body failed validation" })
+  @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
+  @ApiNotFoundResponse({ description: "Character template not found" })
+  @ApiForbiddenResponse({
+    description: "User does not have the required role",
+  })
+  @ApiConflictResponse({ description: "Title already exists" })
+  async updateCharacterTemplate(
+    @Param("id", UuidPipe) templateId: string,
+    @Body(new ZodValidationPipe(CharacterTemplateUpdateBodySchema))
+    body: CharacterTemplateUpdateBody,
+  ): Promise<CharacterTemplateResponse> {
+    return this.characterTemplatesService.updateCharacterTemplate(templateId, body)
   }
 }

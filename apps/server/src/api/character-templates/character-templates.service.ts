@@ -1,8 +1,12 @@
-import { Injectable, Logger } from "@nestjs/common"
+import { Injectable, Logger, NotFoundException } from "@nestjs/common"
 import { InjectRepository } from "@nestjs/typeorm"
 import { CharacterTemplate } from "./character-template.entity.js"
 import type { Repository } from "typeorm"
-import type { CharacterTemplateCreateBody, CharacterTemplateResponse } from "@dnd/shared"
+import type {
+  CharacterTemplateCreateBody,
+  CharacterTemplateResponse,
+  CharacterTemplateUpdateBody,
+} from "@dnd/shared"
 import { processPostgresError } from "../common/utils/postgres-errors.js"
 
 @Injectable()
@@ -35,6 +39,34 @@ export class CharacterTemplatesService {
       order: { title: "ASC" },
     })
     return templates.map((template) => this.transformToCharacterTemplateResponse(template))
+  }
+
+  async updateCharacterTemplate(
+    templateId: string,
+    template: CharacterTemplateUpdateBody,
+  ): Promise<CharacterTemplateResponse> {
+    let updateResult
+    try {
+      updateResult = await this.characterTemplateRepository.update(
+        { id: templateId },
+        {
+          title: template.title,
+          description: template.description,
+          data: template.data,
+        },
+      )
+    } catch (e) {
+      throw processPostgresError(
+        e,
+        this.logger,
+        "Failed to update character template",
+        "Title already exists",
+      )
+    }
+    if (!updateResult.affected) throw new NotFoundException("Template not found")
+    const updatedTemplate = await this.characterTemplateRepository.findOneBy({ id: templateId })
+    if (!updatedTemplate) throw new Error("Template deleted amid update")
+    return this.transformToCharacterTemplateResponse(updatedTemplate)
   }
 
   private transformToCharacterTemplateResponse(
