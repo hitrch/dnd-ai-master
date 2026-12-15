@@ -19,7 +19,8 @@
     "migration:run": "npm run typeorm -- migration:run",
     "migration:revert": "npm run typeorm -- migration:revert",
     "migration:show": "npm run typeorm -- migration:show",
-    "user:make-admin": "tsx --conditions=source --env-file=../../.env src/cli/make-admin.ts"
+    "user:make-admin": "tsx --conditions=source --env-file=../../.env src/cli/make-admin.ts",
+    "templates:seed": "tsx --conditions=source --env-file=../../.env src/cli/seed-templates.ts"
   },
   "dependencies": {
     "@google/genai": "^2.30.0",

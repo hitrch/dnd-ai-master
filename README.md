@@ -119,7 +119,14 @@ cd apps/server
 npm run migration:run                         # apply database migrations
 npm run start:dev                             # NestJS with reload, port from PORT (3000)
 npm run user:make-admin -- someone@mail.com   # optional: make a registered user an admin
+npm run templates:seed                        # add the starter character templates
 ```
+
+`templates:seed` adds the starter set of character templates (fighter, rogue, cleric, wizard; data in
+`src/api/character-templates/initial-templates.ts`), validated with the same schema as
+`POST /character-templates`. It is safe to run again: a template whose title already exists (case-insensitive)
+is skipped, never overwritten, so changes made by an admin survive. It prints what was inserted and what was skipped;
+exit code 1 if the data is invalid.
 
 API docs: Swagger UI at `/swagger`, OpenAPI JSON at `/swagger-json`.
 

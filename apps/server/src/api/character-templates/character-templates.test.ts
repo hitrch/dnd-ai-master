@@ -32,6 +32,7 @@ import {
   CharacterTemplateTitleSchema,
   CharacterTemplateUpdateBodySchema,
   MAX_TEMPLATE_ITEMS,
+  SkillSchema,
   type CharacterTemplateCreateBody,
   type CharacterTemplateData,
   type CharacterTemplateResponse,
@@ -47,6 +48,7 @@ import { CharacterTemplate } from "./character-template.entity.js"
 import { CharacterTemplatesService } from "./character-templates.service.js"
 import { CharacterTemplatesController } from "./character-templates.controller.js"
 import { CharacterTemplatesModule } from "./character-templates.module.js"
+import { INITIAL_CHARACTER_TEMPLATES } from "./initial-templates.js"
 
 const warrior: CharacterTemplateData = {
   maxHp: 12,
@@ -899,4 +901,28 @@ test("CharacterTemplatesController.deleteCharacterTemplate: Swagger documents 20
   ) as Record<string, unknown>
 
   assert.deepEqual(Object.keys(responses).sort(), ["204", "400", "401", "403", "404"])
+})
+
+// --- initial templates (seed data) ---
+
+test("INITIAL_CHARACTER_TEMPLATES: each one passes the POST body schema unchanged (already trimmed)", () => {
+  assert.ok(INITIAL_CHARACTER_TEMPLATES.length > 0)
+  for (const template of INITIAL_CHARACTER_TEMPLATES) {
+    assert.deepEqual(CharacterTemplateCreateBodySchema.parse(template), template, template.title)
+  }
+})
+
+test("INITIAL_CHARACTER_TEMPLATES: titles are unique ignoring case, as the citext column demands", () => {
+  const titles = INITIAL_CHARACTER_TEMPLATES.map((t) => t.title.toLowerCase())
+  assert.equal(new Set(titles).size, titles.length)
+})
+
+test("INITIAL_CHARACTER_TEMPLATES: every template states every known skill and can attack", () => {
+  for (const { title, data } of INITIAL_CHARACTER_TEMPLATES) {
+    assert.deepEqual(Object.keys(data.skills).sort(), [...SkillSchema.options].sort(), title)
+    assert.ok(
+      data.inventory.some((item) => item.kind === "weapon"),
+      `${title} has no weapon`,
+    )
+  }
 })
