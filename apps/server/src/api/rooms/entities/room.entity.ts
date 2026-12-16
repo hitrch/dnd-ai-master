@@ -7,7 +7,8 @@ import {
   PrimaryGeneratedColumn,
 } from "typeorm"
 import type { GameState } from "@dnd/shared"
-import { User } from "../users/user.entity.js"
+import { User } from "../../users/user.entity.js"
+import type { StoryMessage } from "../../../model/types.js"
 
 @Entity("rooms")
 export class Room {
@@ -32,6 +33,12 @@ export class Room {
 
   @Column({ type: "jsonb" })
   gameState!: GameState
+
+  @Column({ type: "jsonb", default: [] })
+  history!: StoryMessage[]
+
+  @Column({ type: "text", default: "" })
+  summary!: string
 
   @CreateDateColumn({ type: "timestamptz" })
   createdAt!: Date

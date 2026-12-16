@@ -8,16 +8,16 @@ import {
   ApiParam,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger"
-import { zodToOpenApiSchema } from "../common/utils/zod-to-open-api-schema.js"
+import { zodToOpenApiSchema } from "../../common/utils/zod-to-open-api-schema.js"
 import {
   type InvitationResponseItem,
   InvitationsResponseSchema,
   type RoomResponse,
   RoomResponseSchema,
 } from "@dnd/shared"
-import { CurrentUser } from "../auth/guard/decorators/current-user.decorator.js"
-import { RoomsService } from "./rooms.service.js"
-import { UuidPipe, UuidSchema } from "../common/pipes/uuid.pipe.js"
+import { CurrentUser } from "../../auth/guard/decorators/current-user.decorator.js"
+import { RoomsService } from "../rooms.service.js"
+import { UuidPipe, UuidSchema } from "../../common/pipes/uuid.pipe.js"
 
 @Controller("invitations")
 export class InvitationsController {

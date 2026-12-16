@@ -2,12 +2,18 @@ import { test } from "node:test"
 import type { TestContext } from "node:test"
 import assert from "node:assert/strict"
 import { GameStateSchema } from "@dnd/shared"
-import type { GameState } from "@dnd/shared"
+import type { ApplyDamageEvent, CheckEvent, GameState } from "@dnd/shared"
 import { compactHistory, executeTools, Master, splitHistoryForSummary } from "./master.js"
 import { modelDefinition } from "./modelDefinition.js"
 import { toolDefinitions } from "./toolDefinitions.js"
-import type { ModelProvider, ModelResponse, StoryMessage, ToolDefinition } from "../model/types.js"
-import type { ActionStore, GameData, ToolResult } from "../types.js"
+import type {
+  HistoryToolResult,
+  ModelProvider,
+  ModelResponse,
+  StoryMessage,
+  ToolDefinition,
+} from "../model/types.js"
+import type { ActionStore, GameData } from "../types.js"
 
 const state = GameStateSchema.parse({
   location: { name: "Подножие башни", description: "Каменная башня, у входа дубовая дверь." },
@@ -58,8 +64,9 @@ const fixed = (v: number) => () => v
 // 1d4 with rng = 0.5 deals 3 damage
 const d4 = { diceCount: 1, diceSides: 4, bonus: 0 }
 
-// Asserts that the result is a failure and returns its error text
-function failureText(r: ToolResult | undefined, tool: string): string {
+// Asserts that the result is a failure and returns its error text.
+// Takes the history type: a strict engine result is assignable to it too.
+function failureText(r: HistoryToolResult | undefined, tool: string): string {
   assert.ok(r, "no result")
   assert.ok(!r.isOk, "expected a failed result")
   assert.equal(r.tool, tool)
@@ -938,8 +945,10 @@ test("handleMessage: model sees its tool calls and their results in the next rou
   assert.equal(results.results.length, 1)
   const rec = results.results[0]!
   assert.ok(rec.isOk && rec.tool === "apply_damage")
-  assert.equal(rec.event.damage.hpBefore, 7)
-  assert.equal(rec.event.damage.hpAfter, 4)
+  // history keeps events opaque; the test knows which event the engine produced
+  const event = rec.event as ApplyDamageEvent
+  assert.equal(event.damage.hpBefore, 7)
+  assert.equal(event.damage.hpAfter, 4)
 })
 
 test("handleMessage: several tool rounds share one draft", async () => {
@@ -968,7 +977,7 @@ test("handleMessage: rng from the constructor reaches the engine", async () => {
   assert.ok(results.messageType === "tool_results")
   const rec = results.results[0]!
   assert.ok(rec.isOk && rec.tool === "roll_check")
-  assert.equal(rec.event.roll, 20)
+  assert.equal((rec.event as CheckEvent).roll, 20)
 })
 
 test("handleMessage: history persists between messages, including the model's reply", async () => {

@@ -9,7 +9,7 @@ import {
   Unique,
 } from "typeorm"
 import { Room } from "./room.entity.js"
-import { User } from "../users/user.entity.js"
+import { User } from "../../users/user.entity.js"
 
 @Entity("invitations")
 @Unique(["roomId", "userId"])

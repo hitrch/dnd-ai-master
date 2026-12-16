@@ -1,6 +1,6 @@
 import { CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryColumn } from "typeorm"
 import { Room } from "./room.entity.js"
-import { User } from "../users/user.entity.js"
+import { User } from "../../users/user.entity.js"
 
 @Entity("room_members")
 export class RoomMember {

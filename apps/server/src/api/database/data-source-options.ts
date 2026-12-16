@@ -3,9 +3,9 @@ import type { Env } from "../config/env.js"
 import { User } from "../users/user.entity.js"
 import { SnakeNamingStrategy } from "./snake-naming.strategy.js"
 import { Session } from "../auth/sessions/session.entity.js"
-import { Room } from "../rooms/room.entity.js"
-import { RoomMember } from "../rooms/room-member.entity.js"
-import { Invitation } from "../rooms/invitation.entity.js"
+import { Room } from "../rooms/entities/room.entity.js"
+import { RoomMember } from "../rooms/entities/room-member.entity.js"
+import { Invitation } from "../rooms/entities/invitation.entity.js"
 import { CharacterTemplate } from "../character-templates/character-template.entity.js"
 
 export type DatabaseEnv = Pick<

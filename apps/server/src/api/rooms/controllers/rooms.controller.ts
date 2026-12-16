@@ -9,7 +9,7 @@ import {
   Patch,
   Post,
 } from "@nestjs/common"
-import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js"
+import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe.js"
 import {
   RoomsResponseSchema,
   type RoomCreateBody,
@@ -23,7 +23,7 @@ import {
   type InvitationCreateBody,
   type InvitationCreateResponse,
 } from "@dnd/shared"
-import { CurrentUser } from "../auth/guard/decorators/current-user.decorator.js"
+import { CurrentUser } from "../../auth/guard/decorators/current-user.decorator.js"
 import {
   ApiBadRequestResponse,
   ApiBody,
@@ -36,9 +36,9 @@ import {
   ApiParam,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger"
-import { zodToOpenApiSchema } from "../common/utils/zod-to-open-api-schema.js"
-import { RoomsService } from "./rooms.service.js"
-import { UuidPipe, UuidSchema } from "../common/pipes/uuid.pipe.js"
+import { zodToOpenApiSchema } from "../../common/utils/zod-to-open-api-schema.js"
+import { RoomsService } from "../rooms.service.js"
+import { UuidPipe, UuidSchema } from "../../common/pipes/uuid.pipe.js"
 
 @Controller("rooms")
 export class RoomsController {

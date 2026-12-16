@@ -16,12 +16,12 @@ import {
 } from "@dnd/shared"
 import { DataSource, type Repository } from "typeorm"
 import { UsersService } from "../users/users.service.js"
-import { Room } from "./room.entity.js"
-import { RoomMember } from "./room-member.entity.js"
+import { Room } from "./entities/room.entity.js"
+import { RoomMember } from "./entities/room-member.entity.js"
 import { createInitialState } from "../../engine/initialState.js"
 import { INVALID_ACCESS_TOKEN } from "../auth/guard/guard.types.js"
 import { InjectRepository } from "@nestjs/typeorm"
-import { Invitation } from "./invitation.entity.js"
+import { Invitation } from "./entities/invitation.entity.js"
 import { processPostgresError } from "../common/utils/postgres-errors.js"
 
 @Injectable()
