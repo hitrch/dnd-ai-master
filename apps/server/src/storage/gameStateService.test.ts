@@ -2,6 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { GameStateSchema } from "@dnd/shared"
 import { GameStateService } from "./gameStateService.js"
+import type { GameData } from "../types.js"
 
 const makeState = () =>
   GameStateSchema.parse({
@@ -39,10 +40,13 @@ const makeState = () =>
     combat: null,
   })
 
-test("created room can be read back with an equal state", async () => {
+// What a freshly created room holds
+const fresh = (): GameData => ({ gameState: makeState(), history: [], summary: "" })
+
+test("created room can be read back with the state, an empty history and no summary", async () => {
   const service = new GameStateService()
   const id = await service.createRoom(makeState())
-  assert.deepEqual(await service.getRoomById(id), makeState())
+  assert.deepEqual(await service.getRoomById(id), fresh())
 })
 
 test("each created room gets a unique id", async () => {
@@ -52,16 +56,18 @@ test("each created room gets a unique id", async () => {
   assert.notEqual(a, b)
 })
 
-test("mutating the read copy does not change the stored state", async () => {
+test("mutating the read copy does not change the stored data", async () => {
   const service = new GameStateService()
   const id = await service.createRoom(makeState())
 
   const copy = await service.getRoomById(id)
   assert.ok(copy)
-  copy.players[0]!.hp = 0
-  copy.players[0]!.skills.stealth = 99
+  copy.gameState.players[0]!.hp = 0
+  copy.gameState.players[0]!.skills.stealth = 99
+  copy.history.push({ messageType: "player_text", text: "x" })
+  copy.summary = "x"
 
-  assert.deepEqual(await service.getRoomById(id), makeState())
+  assert.deepEqual(await service.getRoomById(id), fresh())
 })
 
 test("mutating the input after creation does not change the stored state", async () => {
@@ -72,7 +78,7 @@ test("mutating the input after creation does not change the stored state", async
   input.players[0]!.hp = 0
   input.enemies.pop()
 
-  assert.deepEqual(await service.getRoomById(id), makeState())
+  assert.deepEqual(await service.getRoomById(id), fresh())
 })
 
 test("reading an unknown room returns undefined", async () => {
@@ -97,29 +103,39 @@ test("deleting one room leaves the others intact", async () => {
   const a = await service.createRoom(makeState())
   const b = await service.createRoom(makeState())
   await service.deleteRoomById(a)
-  assert.deepEqual(await service.getRoomById(b), makeState())
+  assert.deepEqual(await service.getRoomById(b), fresh())
 })
 
 // --- actions (transaction: start -> commit | cancel) ---
 
-const damaged = () => {
+// Data after one action: changed state, history and summary
+const damaged = (): GameData => {
   const s = makeState()
   s.enemies[0]!.hp = 3
-  return s
+  return {
+    gameState: s,
+    history: [
+      { messageType: "player_text", text: "Бью гоблина" },
+      { messageType: "model_text", text: "Гоблин ранен" },
+    ],
+    summary: "Герой пришёл к башне",
+  }
 }
 
-test("start returns a draft equal to the current state", async () => {
+test("start returns a draft equal to the current data", async () => {
   const service = new GameStateService()
   const id = await service.createRoom(makeState())
-  assert.deepEqual(await service.startAction(id), makeState())
+  assert.deepEqual(await service.startAction(id), fresh())
 })
 
-test("mutating the draft does not change the stored state", async () => {
+test("mutating the draft does not change the stored data", async () => {
   const service = new GameStateService()
   const id = await service.createRoom(makeState())
   const draft = await service.startAction(id)
-  draft.enemies[0]!.hp = 0
-  assert.deepEqual(await service.getRoomById(id), makeState())
+  draft.gameState.enemies[0]!.hp = 0
+  draft.history.push({ messageType: "player_text", text: "x" })
+  draft.summary = "x"
+  assert.deepEqual(await service.getRoomById(id), fresh())
 })
 
 test("start in an unknown room is rejected", async () => {
@@ -142,7 +158,7 @@ test("an active action in one room does not block another room", async () => {
   await assert.doesNotReject(service.startAction(b))
 })
 
-test("commit stores the new state", async () => {
+test("commit stores the new state, history and summary together", async () => {
   const service = new GameStateService()
   const id = await service.createRoom(makeState())
   await service.startAction(id)
@@ -150,7 +166,7 @@ test("commit stores the new state", async () => {
   assert.deepEqual(await service.getRoomById(id), damaged())
 })
 
-test("commit releases the lock: a new action can start", async () => {
+test("commit releases the lock: a new action starts from the committed data", async () => {
   const service = new GameStateService()
   const id = await service.createRoom(makeState())
   await service.startAction(id)
@@ -158,38 +174,42 @@ test("commit releases the lock: a new action can start", async () => {
   assert.deepEqual(await service.startAction(id), damaged())
 })
 
-test("mutating the committed object afterwards does not change the stored state", async () => {
+test("mutating the committed object afterwards does not change the stored data", async () => {
   const service = new GameStateService()
   const id = await service.createRoom(makeState())
   await service.startAction(id)
   const next = damaged()
   await service.commitAction(id, next)
-  next.enemies[0]!.hp = 0
+  next.gameState.enemies[0]!.hp = 0
+  next.history.pop()
+  next.summary = "x"
   assert.deepEqual(await service.getRoomById(id), damaged())
 })
 
-test("cancel keeps the previous state and releases the lock", async () => {
+test("cancel keeps the previous data and releases the lock", async () => {
   const service = new GameStateService()
   const id = await service.createRoom(makeState())
   const draft = await service.startAction(id)
-  draft.enemies[0]!.hp = 0
+  draft.gameState.enemies[0]!.hp = 0
+  draft.history.push({ messageType: "player_text", text: "x" })
+  draft.summary = "x"
   await service.cancelAction(id)
-  assert.deepEqual(await service.getRoomById(id), makeState())
-  assert.deepEqual(await service.startAction(id), makeState())
+  assert.deepEqual(await service.getRoomById(id), fresh())
+  assert.deepEqual(await service.startAction(id), fresh())
 })
 
-test("reading during an action returns the last committed state", async () => {
+test("reading during an action returns the last committed data", async () => {
   const service = new GameStateService()
   const id = await service.createRoom(makeState())
   await service.startAction(id)
-  assert.deepEqual(await service.getRoomById(id), makeState())
+  assert.deepEqual(await service.getRoomById(id), fresh())
 })
 
 test("commit without an active action is rejected and changes nothing", async () => {
   const service = new GameStateService()
   const id = await service.createRoom(makeState())
   await assert.rejects(service.commitAction(id, damaged()), /no active action/)
-  assert.deepEqual(await service.getRoomById(id), makeState())
+  assert.deepEqual(await service.getRoomById(id), fresh())
 })
 
 test("cancel without an active action is rejected", async () => {
@@ -203,7 +223,7 @@ test("committing the same action twice is rejected", async () => {
   const id = await service.createRoom(makeState())
   await service.startAction(id)
   await service.commitAction(id, damaged())
-  await assert.rejects(service.commitAction(id, makeState()), /no active action/)
+  await assert.rejects(service.commitAction(id, fresh()), /no active action/)
   assert.deepEqual(await service.getRoomById(id), damaged())
 })
 

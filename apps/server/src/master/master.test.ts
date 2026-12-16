@@ -7,7 +7,7 @@ import { compactHistory, executeTools, Master, splitHistoryForSummary } from "./
 import { modelDefinition } from "./modelDefinition.js"
 import { toolDefinitions } from "./toolDefinitions.js"
 import type { ModelProvider, ModelResponse, StoryMessage, ToolDefinition } from "../model/types.js"
-import type { ActionStore, ToolResult } from "../types.js"
+import type { ActionStore, GameData, ToolResult } from "../types.js"
 
 const state = GameStateSchema.parse({
   location: { name: "Подножие башни", description: "Каменная башня, у входа дубовая дверь." },
@@ -746,14 +746,16 @@ test("the model can fix its mistake in the next round: end_turn, then attack", (
 
 const ROOM = "room-1"
 
-// In-memory store that records what Master did with the action
-function fakeStore(initial: GameState) {
+// In-memory store that records what Master did with the action.
+// Starts with the given state, an empty history and no summary unless they are given.
+function fakeStore(initial: GameState, history: StoryMessage[] = [], summary: string = "") {
   const log = {
-    current: structuredClone(initial),
+    current: structuredClone<GameData>({ gameState: initial, history, summary }),
     started: 0,
-    committed: [] as GameState[],
+    committed: [] as GameData[],
     cancelled: 0,
     failStart: false,
+    failCommit: false,
   }
   const store: ActionStore = {
     async startAction(roomId) {
@@ -764,6 +766,7 @@ function fakeStore(initial: GameState) {
     },
     async commitAction(roomId, s) {
       assert.equal(roomId, ROOM)
+      if (log.failCommit) throw new Error("Database is down")
       log.committed.push(structuredClone(s))
       log.current = structuredClone(s)
     },
@@ -822,7 +825,7 @@ test("handleMessage: plain text reply is returned and the action is committed", 
   assert.equal(reply, "Тишина.")
   assert.equal(log.started, 1)
   assert.equal(log.committed.length, 1)
-  assert.deepEqual(log.committed[0]!, state)
+  assert.deepEqual(log.committed[0]!.gameState, state)
   assert.equal(log.cancelled, 0)
   assert.equal(calls.length, 1)
   assert.deepEqual(calls[0]!.messages, [{ messageType: "player_text", text: "Осматриваюсь" }])
@@ -914,7 +917,7 @@ test("handleMessage: tool calls are applied and the final state is committed", a
 
   assert.equal(reply, "Гоблин ранен.")
   assert.equal(log.committed.length, 1)
-  assert.equal(log.committed[0]!.enemies[0]!.hp, 4)
+  assert.equal(log.committed[0]!.gameState.enemies[0]!.hp, 4)
   assert.equal(log.cancelled, 0)
 })
 
@@ -947,7 +950,7 @@ test("handleMessage: several tool rounds share one draft", async () => {
   assert.equal(calls.length, 3)
   assert.equal(log.started, 1)
   assert.equal(log.committed.length, 1)
-  assert.equal(log.committed[0]!.enemies[0]!.hp, 1)
+  assert.equal(log.committed[0]!.gameState.enemies[0]!.hp, 1)
 })
 
 test("handleMessage: rng from the constructor reaches the engine", async () => {
@@ -995,7 +998,7 @@ test("handleMessage: engine refusal goes back to the model, the action is not ca
   assert.equal(reply, "Призрака здесь нет.")
   assert.equal(log.cancelled, 0)
   assert.equal(log.committed.length, 1)
-  assert.deepEqual(log.committed[0]!, state)
+  assert.deepEqual(log.committed[0]!.gameState, state)
 
   const results = calls[1]!.messages[2]!
   assert.ok(results.messageType === "tool_results")
@@ -1010,7 +1013,7 @@ test("handleMessage: the model fixes a refused call in the next round", async ()
   await master.handleMessage("Бью")
 
   assert.equal(log.committed.length, 1)
-  assert.equal(log.committed[0]!.enemies[0]!.hp, 4)
+  assert.equal(log.committed[0]!.gameState.enemies[0]!.hp, 4)
 })
 
 test("handleMessage: a refused call stays in history for the next messages", async () => {
@@ -1120,7 +1123,7 @@ test("handleMessage: tools and the final text fit exactly into the limit", async
   const master = new Master(store, ROOM, model, fixed(0.5), 3)
 
   assert.equal(await master.handleMessage("Бью дважды"), "ok")
-  assert.equal(log.committed[0]!.enemies[0]!.hp, 1)
+  assert.equal(log.committed[0]!.gameState.enemies[0]!.hp, 1)
 })
 
 test("handleMessage: failed start does not call the model or cancel", async () => {
@@ -1513,10 +1516,97 @@ test("handleMessage: tool calls instead of a summary count as a failure and run 
 
   assert.equal(errors.mock.callCount(), 1)
   // the tool call of the summary model was not executed
-  assert.deepEqual(log.current, state)
+  assert.deepEqual(log.current.gameState, state)
   assert.equal(log.committed.length, 2)
 
   await master.handleMessage("three")
   assert.doesNotMatch(calls[3]!.systemInstruction, /Story so far/)
   assert.deepEqual(calls[3]!.messages.slice(0, 2), [player("one"), say("first")])
+})
+
+// --- history and summary live in the store ---
+
+test("handleMessage: history and summary come from the store", async () => {
+  const { store } = fakeStore(state, [player("old"), say("old answer")], "OLD-SUMMARY")
+  const { model, calls } = fakeModel([say("ok")])
+  const master = new Master(store, ROOM, model, fixed(0.5))
+
+  await master.handleMessage("new")
+
+  assert.deepEqual(calls[0]!.messages, [player("old"), say("old answer"), player("new")])
+  assert.match(calls[0]!.systemInstruction, /Story so far: OLD-SUMMARY/)
+})
+
+test("handleMessage: a new Master over the same store continues the story", async () => {
+  const { store } = fakeStore(state)
+  const { model, calls } = fakeModel([say("first"), say("second")])
+
+  await new Master(store, ROOM, model, fixed(0.5)).handleMessage("one")
+  await new Master(store, ROOM, model, fixed(0.5)).handleMessage("two")
+
+  assert.deepEqual(calls[1]!.messages, [player("one"), say("first"), player("two")])
+})
+
+test("handleMessage: the action is committed with its state, history and summary", async () => {
+  const { store, log } = fakeStore(state)
+  const { model } = fakeModel([damage("e1"), say("hit")])
+  const master = new Master(store, ROOM, model, fixed(0.5))
+
+  await master.handleMessage("Бью")
+
+  assert.equal(log.committed.length, 1)
+  const committed = log.committed[0]!
+  assert.equal(committed.gameState.enemies[0]!.hp, 4)
+  assert.deepEqual(
+    committed.history.map((m) => m.messageType),
+    ["player_text", "tool_calls", "tool_results", "model_text"],
+  )
+  assert.equal(committed.summary, "")
+})
+
+test("handleMessage: the summary and the trimmed history are written in the same commit", async () => {
+  const { store, log } = fakeStore(state)
+  const { model } = fakeModel([say("first"), say("second"), say("SUMMARY-1")])
+  const master = new Master(store, ROOM, model, fixed(0.5), 5, 1, 1)
+
+  await master.handleMessage("one")
+  await master.handleMessage("two")
+
+  // one commit per action, the second one already carries the summary
+  assert.equal(log.committed.length, 2)
+  assert.deepEqual(log.committed[1]!, {
+    gameState: state,
+    history: [player("two"), say("second")],
+    summary: "SUMMARY-1",
+  })
+})
+
+test("handleMessage: a failed summary commits the old summary and the untrimmed history", async (t) => {
+  muteErrors(t)
+  const { store, log } = fakeStore(state, [], "OLD")
+  const { model } = fakeModel([say("first"), say("second"), new Error("Model is down")])
+  const master = new Master(store, ROOM, model, fixed(0.5), 5, 1, 1)
+
+  await master.handleMessage("one")
+  await master.handleMessage("two")
+
+  assert.deepEqual(log.committed[1]!, {
+    gameState: state,
+    history: [player("one"), say("first"), player("two"), say("second")],
+    summary: "OLD",
+  })
+})
+
+test("handleMessage: a failed commit cancels the action and keeps the stored data", async () => {
+  const { store, log } = fakeStore(state)
+  const { model } = fakeModel([say("first"), say("second"), say("SUMMARY-1")])
+  const master = new Master(store, ROOM, model, fixed(0.5), 5, 1, 1)
+
+  await master.handleMessage("one")
+  const before = structuredClone(log.current)
+  log.failCommit = true
+
+  await assert.rejects(master.handleMessage("two"), /Database is down/)
+  assert.equal(log.cancelled, 1)
+  assert.deepEqual(log.current, before)
 })

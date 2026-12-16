@@ -11,4 +11,4 @@ const master = new Master(store, roomId, createModel({ logging: true }), Math.ra
 
 const answer = await master.handleMessage("Крадусь мимо гоблина-часового к двери башни.")
 console.log("[answer]", answer)
-console.dir(await store.getRoomById(roomId), { depth: null })
+console.dir((await store.getRoomById(roomId))?.gameState, { depth: null })

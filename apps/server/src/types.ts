@@ -1,8 +1,9 @@
 import type { GameRecord, GameState } from "@dnd/shared"
+import type { StoryMessage } from "./model/types.js"
 
 export interface ActionStore {
-  startAction: (roomId: string) => Promise<GameState>
-  commitAction: (roomId: string, state: GameState) => Promise<void>
+  startAction: (roomId: string) => Promise<GameData>
+  commitAction: (roomId: string, data: GameData) => Promise<void>
   cancelAction: (roomId: string) => Promise<void>
 }
 
@@ -12,4 +13,10 @@ export type ToolResult =
 export type ToolRunResult = {
   results: ToolResult[]
   state: GameState
+}
+
+export type GameData = {
+  gameState: GameState
+  history: StoryMessage[]
+  summary: string
 }

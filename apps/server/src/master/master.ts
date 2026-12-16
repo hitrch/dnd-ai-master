@@ -453,13 +453,11 @@ export function splitHistoryForSummary(
 export class Master {
   private readonly roomId: string
   private readonly store: ActionStore
-  private messages: StoryMessage[] = []
   private readonly model: ModelProvider
   private readonly rng: Rng
   private readonly maxRounds: number
   private readonly actionsToKeepFull: number
   private readonly oldActionsToSummarize: number
-  private summary: string = ""
 
   constructor(
     store: ActionStore,
@@ -491,30 +489,29 @@ export class Master {
   }
 
   async handleMessage(text: string): Promise<string> {
-    let draft = await this.store.startAction(this.roomId)
+    const gameData = await this.store.startAction(this.roomId)
     try {
       const messages: StoryMessage[] = [{ messageType: "player_text", text }]
 
       for (let i = 0; i < this.maxRounds; i++) {
         const instructions =
           modelDefinition.modelInstruction +
-          (this.summary ? "\n" + "Story so far: " + this.summary : "") +
+          (gameData.summary ? "\n" + "Story so far: " + gameData.summary : "") +
           "\n" +
           "Current game state: " +
-          JSON.stringify(draft)
+          JSON.stringify(gameData.gameState)
         const modelResponse = await this.model.generate(
-          [...this.messages, ...messages],
+          [...gameData.history, ...messages],
           toolDefinitions,
           instructions,
         )
         messages.push(modelResponse)
         switch (modelResponse.messageType) {
           case "model_text": {
-            await this.store.commitAction(this.roomId, draft)
-            this.messages.push(...messages)
-            this.messages = compactHistory(this.messages, this.actionsToKeepFull)
+            gameData.history.push(...messages)
+            gameData.history = compactHistory(gameData.history, this.actionsToKeepFull)
             const { messagesToSummarize, messagesToKeep } = splitHistoryForSummary(
-              this.messages,
+              gameData.history,
               this.actionsToKeepFull,
               this.oldActionsToSummarize,
             )
@@ -524,11 +521,11 @@ export class Master {
                 const summarizationModelResponse = await this.model.generate(
                   messagesToSummarize,
                   [],
-                  modelDefinition.summaryInstruction + "\n" + `Summary so far: ${this.summary}`,
+                  modelDefinition.summaryInstruction + "\n" + `Summary so far: ${gameData.summary}`,
                 )
                 if (summarizationModelResponse.messageType === "model_text") {
-                  this.summary = summarizationModelResponse.text
-                  this.messages = messagesToKeep
+                  gameData.summary = summarizationModelResponse.text
+                  gameData.history = messagesToKeep
                 } else {
                   throw new Error(
                     `Invalid summarization model response: ${JSON.stringify(summarizationModelResponse)}`,
@@ -539,11 +536,12 @@ export class Master {
               }
             }
 
+            await this.store.commitAction(this.roomId, gameData)
             return modelResponse.text
           }
           case "tool_calls": {
-            const executionResult = executeTools(modelResponse.calls, draft, this.rng)
-            draft = executionResult.state
+            const executionResult = executeTools(modelResponse.calls, gameData.gameState, this.rng)
+            gameData.gameState = executionResult.state
             messages.push({ messageType: "tool_results", results: executionResult.results })
             break
           }
