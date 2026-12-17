@@ -24,7 +24,6 @@ export class GameStateService implements ActionStore {
   }
 
   async deleteRoomById(id: string): Promise<boolean> {
-    //todo here delete from db
     return this.rooms.delete(id)
   }
 
