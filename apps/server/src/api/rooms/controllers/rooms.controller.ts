@@ -22,6 +22,10 @@ import {
   InvitationCreateBodySchema,
   type InvitationCreateBody,
   type InvitationCreateResponse,
+  MessageRequestSchema,
+  type MessageRequestBody,
+  type MessageResponse,
+  MessageResponseSchema,
 } from "@dnd/shared"
 import { CurrentUser } from "../../auth/guard/decorators/current-user.decorator.js"
 import {
@@ -37,12 +41,16 @@ import {
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger"
 import { zodToOpenApiSchema } from "../../common/utils/zod-to-open-api-schema.js"
-import { RoomsService } from "../rooms.service.js"
+import { RoomsService } from "../services/rooms.service.js"
 import { UuidPipe, UuidSchema } from "../../common/pipes/uuid.pipe.js"
+import { MessagesService } from "../services/messages.service.js"
 
 @Controller("rooms")
 export class RoomsController {
-  constructor(private readonly roomsService: RoomsService) {}
+  constructor(
+    private readonly roomsService: RoomsService,
+    private readonly messagesService: MessagesService,
+  ) {}
 
   @Post()
   @ApiBody({ schema: zodToOpenApiSchema(RoomCreateBodySchema) })
@@ -126,5 +134,27 @@ export class RoomsController {
     @Body(new ZodValidationPipe(InvitationCreateBodySchema)) body: InvitationCreateBody,
   ): Promise<InvitationCreateResponse> {
     return this.roomsService.inviteToRoom(userId, roomId, body.userId)
+  }
+
+  // temporary api till websockets added
+  @Post(":id/messages")
+  @ApiParam({ name: "id", schema: zodToOpenApiSchema(UuidSchema) })
+  @ApiBody({ schema: zodToOpenApiSchema(MessageRequestSchema) })
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({
+    schema: zodToOpenApiSchema(MessageResponseSchema),
+    description: "User message processed",
+  })
+  @ApiBadRequestResponse({ description: "Invalid id or request body" })
+  @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
+  @ApiForbiddenResponse({ description: "User not in the room" })
+  @ApiNotFoundResponse({ description: "Room not found" })
+  async processPlayerMessage(
+    @CurrentUser() userId: string,
+    @Param("id", UuidPipe) roomId: string,
+    @Body(new ZodValidationPipe(MessageRequestSchema)) body: MessageRequestBody,
+  ): Promise<MessageResponse> {
+    const result = await this.messagesService.processMessage(userId, roomId, body.text)
+    return { text: result }
   }
 }

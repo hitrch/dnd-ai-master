@@ -16,7 +16,7 @@ import {
   RoomResponseSchema,
 } from "@dnd/shared"
 import { CurrentUser } from "../../auth/guard/decorators/current-user.decorator.js"
-import { RoomsService } from "../rooms.service.js"
+import { RoomsService } from "../services/rooms.service.js"
 import { UuidPipe, UuidSchema } from "../../common/pipes/uuid.pipe.js"
 
 @Controller("invitations")

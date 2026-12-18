@@ -85,3 +85,13 @@ export const InvitationResponseItemSchema = z.object({
 })
 export type InvitationResponseItem = z.infer<typeof InvitationResponseItemSchema>
 export const InvitationsResponseSchema = z.array(InvitationResponseItemSchema)
+
+export const MessageRequestSchema = z.object({
+  text: z.string().trim().min(1).max(2000),
+})
+export type MessageRequestBody = z.infer<typeof MessageRequestSchema>
+
+export const MessageResponseSchema = z.object({
+  text: z.string(),
+})
+export type MessageResponse = z.infer<typeof MessageResponseSchema>

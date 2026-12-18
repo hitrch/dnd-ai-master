@@ -15,14 +15,14 @@ import {
   type RoomUpdateBody,
 } from "@dnd/shared"
 import { DataSource, type Repository } from "typeorm"
-import { UsersService } from "../users/users.service.js"
-import { Room } from "./entities/room.entity.js"
-import { RoomMember } from "./entities/room-member.entity.js"
-import { createInitialState } from "../../engine/initialState.js"
-import { INVALID_ACCESS_TOKEN } from "../auth/guard/guard.types.js"
+import { UsersService } from "../../users/users.service.js"
+import { Room } from "../entities/room.entity.js"
+import { RoomMember } from "../entities/room-member.entity.js"
+import { createInitialState } from "../../../engine/initialState.js"
+import { INVALID_ACCESS_TOKEN } from "../../auth/guard/guard.types.js"
 import { InjectRepository } from "@nestjs/typeorm"
-import { Invitation } from "./entities/invitation.entity.js"
-import { processPostgresError } from "../common/utils/postgres-errors.js"
+import { Invitation } from "../entities/invitation.entity.js"
+import { processPostgresError } from "../../common/utils/postgres-errors.js"
 
 @Injectable()
 export class RoomsService {
@@ -199,6 +199,18 @@ export class RoomsService {
 
     const deleteResult = await this.invitationRepository.delete({ id: invitationId, userId })
     if (!deleteResult.affected) throw new NotFoundException("Invitation not found")
+  }
+
+  async assertRoomMember(userId: string, roomId: string): Promise<void> {
+    const doesRoomExist = await this.roomRepository.exists({
+      where: { id: roomId },
+    })
+    if (!doesRoomExist) throw new NotFoundException("Room not found")
+
+    const doesRoomHaveUser = await this.roomMemberRepository.exists({
+      where: { userId, roomId },
+    })
+    if (!doesRoomHaveUser) throw new ForbiddenException("User is not in the room")
   }
 
   // The room if the user owns it; throws 404 if there is no such room, 403 if the user is not the owner.

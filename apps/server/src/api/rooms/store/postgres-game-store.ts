@@ -1,11 +1,11 @@
-import type { ActionStore, GameData } from "../../types.js"
+import type { ActionStore, GameData } from "../../../types.js"
 import { InjectRepository } from "@nestjs/typeorm"
-import { Room } from "./entities/room.entity.js"
+import { Room } from "../entities/room.entity.js"
 import type { Repository, QueryDeepPartialEntity } from "typeorm"
 import { Injectable } from "@nestjs/common"
 import { GameStateSchema } from "@dnd/shared"
-import { HistorySchema } from "../../model/types.js"
-import { safeParseData } from "../../utils.js"
+import { HistorySchema } from "../../../model/types.js"
+import { safeParseData } from "../../../utils.js"
 
 @Injectable()
 export class PostgresGameStore implements ActionStore {
