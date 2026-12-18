@@ -3,15 +3,17 @@ import { GameStateService } from "../storage/gameStateService.js"
 import { Master } from "../master/master.js"
 import { createInterface } from "node:readline/promises"
 import { stdin, stdout } from "node:process"
+import { ModelProviderOptionsSchema } from "../api/config/env.js"
 
 const rl = createInterface({ input: stdin, output: stdout })
 const store = new GameStateService()
 const roomId = await store.createRoom(createSampleState())
 const isLogging = process.argv.includes("--debug")
+const providerOptions = ModelProviderOptionsSchema.parse(process.env)
 const master = new Master(
   store,
   roomId,
-  createModel({ logging: isLogging }),
+  createModel(providerOptions, { logging: isLogging }),
   Math.random,
   maxRounds,
 )

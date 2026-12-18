@@ -5,6 +5,7 @@ import { GroqProvider } from "./model/groq/groqProvider.js"
 import { RetryingModelProvider } from "./model/retryingModelProvider.js"
 import { ModelError } from "./model/modelError.js"
 import type { ModelProvider } from "./model/types.js"
+import type { ModelProviderOptions } from "./api/config/env.js"
 
 // Shared wiring for the entry points (index.ts sandbox, console client): which model to use and a starting game
 
@@ -17,22 +18,17 @@ const retryOptions = { maxAttempts: 3, baseDelayMs: 1000, maxRetryAfterMs: 60_00
 // (gpt-oss sends one tool call per response: start_combat, attacks, end_turn for every creature)
 export const maxRounds = 12
 
-function requireEnv(name: string): string {
-  const value = process.env[name]
-  if (!value) throw new Error(`${name} is not set`)
-  return value
-}
-
-// MODEL_PROVIDER picks the model behind Master: "groq" (default) or "gemini"
-function createProvider(): ModelProvider {
-  const provider = process.env.MODEL_PROVIDER ?? "groq"
-  switch (provider) {
+// MODEL_PROVIDER picks the model behind Master: "groq" or "gemini"
+function createProvider(providerOptions: ModelProviderOptions): ModelProvider {
+  switch (providerOptions.MODEL_PROVIDER) {
     case "groq":
-      return new GroqProvider(requireEnv("GROQ_API_KEY"), requireEnv("GROQ_MODEL"), timeoutMs)
+      return new GroqProvider(providerOptions.GROQ_API_KEY, providerOptions.GROQ_MODEL, timeoutMs)
     case "gemini":
-      return new GeminiProvider(requireEnv("GEMINI_API_KEY"), requireEnv("GEMINI_MODEL"), timeoutMs)
-    default:
-      throw new Error(`Unknown MODEL_PROVIDER: ${provider}`)
+      return new GeminiProvider(
+        providerOptions.GEMINI_API_KEY,
+        providerOptions.GEMINI_MODEL,
+        timeoutMs,
+      )
   }
 }
 
@@ -59,8 +55,11 @@ function withLogging(provider: ModelProvider): ModelProvider {
 
 // The model for Master: provider from the environment with retries.
 // With logging, every attempt is printed: logging sits inside the retries, not around them
-export function createModel(options: { logging: boolean }): ModelProvider {
-  const provider = createProvider()
+export function createModel(
+  providerOptions: ModelProviderOptions,
+  options: { logging: boolean },
+): ModelProvider {
+  const provider = createProvider(providerOptions)
   return new RetryingModelProvider(options.logging ? withLogging(provider) : provider, retryOptions)
 }
 

@@ -8,9 +8,10 @@ import { UsersModule } from "../users/users.module.js"
 import { Invitation } from "./entities/invitation.entity.js"
 import { InvitationsController } from "./controllers/invitations.controller.js"
 import { PostgresGameStore } from "./postgres-game-store.js"
+import { ModelModule } from "../model/model.module.js"
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Room, RoomMember, Invitation]), UsersModule],
+  imports: [TypeOrmModule.forFeature([Room, RoomMember, Invitation]), UsersModule, ModelModule],
   controllers: [RoomsController, InvitationsController],
   providers: [RoomsService, PostgresGameStore],
 })

@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { type Env, validate } from "./env.js"
+import { type Env, ModelProviderOptionsSchema, validate } from "./env.js"
 
 const validRaw = {
   PORT: "3001",
@@ -12,6 +12,9 @@ const validRaw = {
   JWT_SECRET_KEY: "jwt-secret",
   JWT_EXPIRES_IN_SECONDS: "600",
   REFRESH_TOKEN_EXPIRES_IN_DAYS: "7",
+  MODEL_PROVIDER: "groq",
+  GROQ_API_KEY: "groq-key",
+  GROQ_MODEL: "groq-model",
 }
 
 function without(key: keyof typeof validRaw): Record<string, string> {
@@ -43,13 +46,15 @@ test("valid env: strings are parsed, ports become numbers", () => {
     JWT_SECRET_KEY: "jwt-secret",
     JWT_EXPIRES_IN_SECONDS: 600,
     REFRESH_TOKEN_EXPIRES_IN_DAYS: 7,
+    MODEL_PROVIDER: "groq",
+    GROQ_API_KEY: "groq-key",
+    GROQ_MODEL: "groq-model",
   })
 })
 
 test("valid env: unrelated variables are dropped", () => {
-  const env = validate({ ...validRaw, GROQ_API_KEY: "key", PATH: "C:\\Windows" })
+  const env = validate({ ...validRaw, PATH: "C:\\Windows" })
 
-  assert.equal("GROQ_API_KEY" in env, false)
   assert.equal("PATH" in env, false)
 })
 
@@ -172,4 +177,48 @@ test("types: ports are numbers in Env", () => {
   assert.equal(typeof port, "number")
   assert.equal(typeof dbPort, "number")
   assert.equal(typeof asString, "number")
+})
+
+const { MODEL_PROVIDER: _p, GROQ_API_KEY: _k, GROQ_MODEL: _m, ...rawWithoutModel } = validRaw
+const geminiRaw = {
+  MODEL_PROVIDER: "gemini",
+  GEMINI_API_KEY: "gemini-key",
+  GEMINI_MODEL: "gemini-model",
+}
+
+test("model env: gemini is accepted without groq settings", () => {
+  const env = validate({ ...rawWithoutModel, ...geminiRaw })
+
+  assert.equal(env.MODEL_PROVIDER, "gemini")
+  assert.equal("GROQ_API_KEY" in env, false)
+})
+
+test("model env: empty settings of the other provider do not matter and are dropped", () => {
+  const env = validate({ ...validRaw, GEMINI_API_KEY: "", GEMINI_MODEL: "" })
+
+  assert.equal(env.MODEL_PROVIDER, "groq")
+  assert.equal("GEMINI_API_KEY" in env, false)
+})
+
+test("model env: key and model of the chosen provider are required and not empty", () => {
+  for (const key of ["GROQ_API_KEY", "GROQ_MODEL"] as const) {
+    assert.ok(validationMessage(without(key)).includes(key))
+    assert.ok(validationMessage({ ...validRaw, [key]: "" }).includes(key))
+  }
+  for (const key of ["GEMINI_API_KEY", "GEMINI_MODEL"] as const) {
+    const raw = { ...validRaw, ...geminiRaw, [key]: "" }
+    assert.ok(validationMessage(raw).includes(key))
+  }
+})
+
+test("model env: MODEL_PROVIDER is required and must be a known provider", () => {
+  assert.ok(validationMessage(without("MODEL_PROVIDER")).includes("MODEL_PROVIDER"))
+  for (const value of ["grok", "GROQ", ""]) {
+    const message = validationMessage({ ...validRaw, MODEL_PROVIDER: value })
+    assert.ok(message.includes("MODEL_PROVIDER"), `expected error for "${value}"`)
+  }
+})
+
+test("model env: the model schema works alone, without database and JWT settings", () => {
+  assert.deepEqual(ModelProviderOptionsSchema.parse({ ...geminiRaw, PATH: "x" }), geminiRaw)
 })
