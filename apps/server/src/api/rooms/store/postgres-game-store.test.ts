@@ -5,6 +5,7 @@ import type { FindOneOptions, Repository } from "typeorm"
 import { createInitialState } from "../../../engine/initialState.js"
 import type { GameData } from "../../../types.js"
 import type { Room } from "../entities/room.entity.js"
+import { RoomBusyError } from "../../../storage/errors.js"
 import { PostgresGameStore } from "./postgres-game-store.js"
 
 const roomId = "11111111-1111-4111-8111-111111111111"
@@ -94,7 +95,7 @@ test("startAction: selects only gameState, history and summary of the room by id
 test("startAction: a second start on a locked room is rejected without reading the database", async () => {
   const { store, finds } = createStore()
   await store.startAction(roomId)
-  await assert.rejects(store.startAction(roomId), /active action/)
+  await assert.rejects(store.startAction(roomId), RoomBusyError)
   assert.equal(finds.length, 1)
 })
 
@@ -208,7 +209,7 @@ test("commitAction: database failure — the same error goes up, the lock stays 
   const { store } = createStore({ updateError: failure })
   await store.startAction(roomId)
   await assert.rejects(store.commitAction(roomId, newData()), (e) => e === failure)
-  await assert.rejects(store.startAction(roomId), /active action/)
+  await assert.rejects(store.startAction(roomId), RoomBusyError)
   await assert.doesNotReject(store.cancelAction(roomId))
   await assert.doesNotReject(store.startAction(roomId))
 })

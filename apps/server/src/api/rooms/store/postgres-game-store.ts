@@ -6,6 +6,7 @@ import { Injectable } from "@nestjs/common"
 import { GameStateSchema } from "@dnd/shared"
 import { HistorySchema } from "../../../model/types.js"
 import { safeParseData } from "../../../utils.js"
+import { RoomBusyError } from "../../../storage/errors.js"
 
 @Injectable()
 export class PostgresGameStore implements ActionStore {
@@ -15,7 +16,8 @@ export class PostgresGameStore implements ActionStore {
 
   // Master calls cancelAction only after a successful start, so a failed read must release the lock here
   async startAction(roomId: string): Promise<GameData> {
-    if (this.lockedRoomIds.has(roomId)) throw new Error(`Room with id ${roomId} has active action`)
+    if (this.lockedRoomIds.has(roomId))
+      throw new RoomBusyError(`Room with id ${roomId} has active action`)
 
     this.lockedRoomIds.add(roomId)
     try {

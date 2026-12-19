@@ -1,4 +1,11 @@
-import { Inject, Injectable, UnauthorizedException } from "@nestjs/common"
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from "@nestjs/common"
 import { UsersService } from "../../users/users.service.js"
 import { INVALID_ACCESS_TOKEN } from "../../auth/guard/guard.types.js"
 import { RoomsService } from "./rooms.service.js"
@@ -7,9 +14,13 @@ import type { ModelProvider } from "../../../model/types.js"
 import { PostgresGameStore } from "../store/postgres-game-store.js"
 import { Master } from "../../../master/master.js"
 import { maxRounds } from "../../../setup.js"
+import { RoomBusyError } from "../../../storage/errors.js"
+import { ModelError } from "../../../model/modelError.js"
 
 @Injectable()
 export class MessagesService {
+  private readonly logger = new Logger(MessagesService.name)
+
   constructor(
     private readonly usersService: UsersService,
     private readonly roomsService: RoomsService,
@@ -23,6 +34,15 @@ export class MessagesService {
 
     await this.roomsService.assertRoomMember(userId, roomId)
     const master = new Master(this.postgresGameStore, roomId, this.model, Math.random, maxRounds)
-    return await master.handleMessage(message)
+    try {
+      return await master.handleMessage(message)
+    } catch (e) {
+      if (e instanceof RoomBusyError) throw new ConflictException(e.message)
+      if (e instanceof ModelError) {
+        this.logger.error(e.message)
+        throw new ServiceUnavailableException("Game master is temporarily unavailable")
+      }
+      throw e
+    }
   }
 }

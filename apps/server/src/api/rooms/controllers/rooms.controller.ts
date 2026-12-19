@@ -38,6 +38,7 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiParam,
+  ApiServiceUnavailableResponse,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger"
 import { zodToOpenApiSchema } from "../../common/utils/zod-to-open-api-schema.js"
@@ -149,6 +150,8 @@ export class RoomsController {
   @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
   @ApiForbiddenResponse({ description: "User not in the room" })
   @ApiNotFoundResponse({ description: "Room not found" })
+  @ApiConflictResponse({ description: "Room already has active action" })
+  @ApiServiceUnavailableResponse({ description: "Model unavailable, try again later" })
   async processPlayerMessage(
     @CurrentUser() userId: string,
     @Param("id", UuidPipe) roomId: string,

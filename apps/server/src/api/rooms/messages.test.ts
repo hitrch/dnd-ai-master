@@ -2,9 +2,12 @@ import "reflect-metadata"
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
+  ConflictException,
   ForbiddenException,
+  Logger,
   NotFoundException,
   RequestMethod,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common"
 import {
@@ -16,7 +19,9 @@ import {
 import { MessageRequestSchema } from "@dnd/shared"
 import type { DataSource, Repository } from "typeorm"
 import { createInitialState } from "../../engine/initialState.js"
+import { ModelError } from "../../model/modelError.js"
 import type { ModelProvider, ModelResponse, StoryMessage } from "../../model/types.js"
+import { RoomBusyError } from "../../storage/errors.js"
 import type { GameData } from "../../types.js"
 import { IS_PUBLIC_KEY } from "../auth/guard/decorators/public.decorator.js"
 import { UuidPipe } from "../common/pipes/uuid.pipe.js"
@@ -38,7 +43,13 @@ const modelText = (text: string): ModelResponse => ({ messageType: "model_text",
 
 // Real RoomsService and Master over fake repositories, store and model
 function createService(
-  options: { hasUser?: boolean; hasRoom?: boolean; isMember?: boolean; responses?: unknown[] } = {},
+  options: {
+    hasUser?: boolean
+    hasRoom?: boolean
+    isMember?: boolean
+    responses?: unknown[]
+    startError?: Error
+  } = {},
 ) {
   const { hasUser = true, hasRoom = true, isMember = true } = options
   const responses = [...(options.responses ?? [modelText("Вокруг тихо.")])]
@@ -64,6 +75,7 @@ function createService(
   )
   const store = {
     startAction: async (id: string): Promise<GameData> => {
+      if (options.startError) throw options.startError
       log.push(`start ${id}`)
       return { gameState: createInitialState(), history: [], summary: "" }
     },
@@ -130,12 +142,41 @@ test("MessagesService: 401 / 404 / 403 stop before the game and the model are to
   }
 })
 
-test("MessagesService: a model failure cancels the action and reaches the caller", async () => {
-  const failure = new Error("model is down")
+test("MessagesService: an unexpected failure cancels the action and is not disguised", async () => {
+  const failure = new Error("something broke")
   const { service, log } = createService({ responses: [failure] })
 
   await assert.rejects(service.processMessage(userId, roomId, "a"), failure)
   assert.deepEqual(log, [`start ${roomId}`, `cancel ${roomId}`])
+})
+
+test("MessagesService: a busy room is 409, the running action is not cancelled", async () => {
+  const { service, log, requests } = createService({ startError: new RoomBusyError("busy") })
+
+  await assert.rejects(service.processMessage(userId, roomId, "a"), ConflictException)
+  assert.deepEqual(log, [])
+  assert.deepEqual(requests, [])
+})
+
+test("MessagesService: other storage failures are not turned into 409", async () => {
+  const failure = new Error("broken data")
+  const { service } = createService({ startError: failure })
+
+  await assert.rejects(service.processMessage(userId, roomId, "a"), failure)
+})
+
+test("MessagesService: ModelError is 503, details go to the log and not to the client", async (t) => {
+  const logged = t.mock.method(Logger.prototype, "error", () => undefined)
+  const { service, log } = createService({ responses: [new ModelError("groq secret", true)] })
+
+  await assert.rejects(service.processMessage(userId, roomId, "a"), (e) => {
+    assert.ok(e instanceof ServiceUnavailableException)
+    assert.doesNotMatch(JSON.stringify(e.getResponse()), /groq secret/)
+    return true
+  })
+  assert.deepEqual(log, [`start ${roomId}`, `cancel ${roomId}`])
+  assert.equal(logged.mock.callCount(), 1)
+  assert.match(String(logged.mock.calls[0]?.arguments[0]), /groq secret/)
 })
 
 test("MessagesService: the round limit comes from setup, not the default of 5", async () => {
@@ -180,13 +221,13 @@ test("RoomsController.processPlayerMessage: closed POST :id/messages, 200, id an
   assert.throws(() => bodyPipe.transform({ text: " " }))
 })
 
-test("RoomsController.processPlayerMessage: Swagger documents 200, 400, 401, 403, 404", () => {
+test("RoomsController.processPlayerMessage: Swagger documents 200, 400, 401, 403, 404, 409, 503", () => {
   const responses = Reflect.getMetadata(
     "swagger/apiResponse",
     RoomsController.prototype.processPlayerMessage,
   ) as Record<string, unknown>
 
-  for (const status of ["200", "400", "401", "403", "404"]) {
+  for (const status of ["200", "400", "401", "403", "404", "409", "503"]) {
     assert.ok(status in responses, `expected ${status} in Swagger`)
   }
 })
