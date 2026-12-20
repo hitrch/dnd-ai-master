@@ -76,6 +76,7 @@ export function createSampleState(): GameState {
       {
         id: "p1",
         name: "Арвен",
+        appearance: "Невысокая, тёмные волосы, серый дорожный плащ",
         hp: 12,
         maxHp: 12,
         armorClass: 14,

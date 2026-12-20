@@ -40,6 +40,7 @@ const state = GameStateSchema.parse({
       saveRollFails: 0,
       saveRollSuccesses: 0,
       isStabilizedAfterSave: false,
+      appearance: "Высокий, в сером плаще",
     },
   ],
   enemies: [

@@ -105,6 +105,23 @@ function transformEnemyToEventFormat(enemies: Enemy[]): EnemySummary[] {
   return enemies.map((e) => ({ id: e.id, name: e.name }))
 }
 
+export function generateUniqueIdsForEntities<T>(
+  entitiesWithoutId: T[],
+  entitiesName: string,
+  takenIds: string[],
+): (T & { id: string })[] {
+  const newIds: string[] = []
+  const entitiesWithId: (T & { id: string })[] = []
+
+  for (const entity of entitiesWithoutId) {
+    const newId = generateEntityId(entitiesName, new Set([...takenIds, ...newIds]))
+    newIds.push(newId)
+    entitiesWithId.push({ ...entity, id: newId })
+  }
+
+  return entitiesWithId
+}
+
 function generateEntityId(prefix: string, extraIdsNotToUse?: Set<string>): string {
   let i = 1
   let newId: string = `${prefix}-${i}`
@@ -907,16 +924,8 @@ export function giveItems(state: GameState, args: GiveItemsArgs): ReturnResult<"
   if (!args.moneyToGive && args.items.length === 0)
     return { isOk: false, errorText: `No items or money to give` }
 
-  const itemsGiven: Item[] = []
   const takenItemsIdsInState = getItemsIdsFromState(state)
-
-  for (const item of args.items) {
-    const newId = generateEntityId(
-      "item",
-      new Set([...takenItemsIdsInState, ...itemsGiven.map((item) => item.id)]),
-    )
-    itemsGiven.push({ ...item, id: newId })
-  }
+  const itemsGiven: Item[] = generateUniqueIdsForEntities(args.items, "item", takenItemsIdsInState)
 
   const nextState = changeCreatureInState(state, {
     ...target,
@@ -952,11 +961,12 @@ export function spawnEnemies(
   for (const enemy of args.enemies) {
     const takenIds = new Set([...newEnemies.map((e) => e.id), ...takenCreaturesIdsInState])
     const newEnemyId = generateEntityId("enemy", takenIds)
-    const inventoryWithIds = enemy.inventory.map((item) => {
-      const newItemId = generateEntityId("item", new Set([...newTakenItemIds, ...itemIdsFromState]))
-      newTakenItemIds.push(newItemId)
-      return { ...item, id: newItemId }
-    })
+    const inventoryWithIds = generateUniqueIdsForEntities(
+      enemy.inventory,
+      "item",
+      newTakenItemIds.concat(itemIdsFromState),
+    )
+    newTakenItemIds.push(...inventoryWithIds.map((item) => item.id))
     newEnemies.push({
       ...enemy,
       id: newEnemyId,
