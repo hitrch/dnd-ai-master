@@ -41,6 +41,12 @@ export class CharacterTemplatesService {
     return templates.map((template) => this.transformToCharacterTemplateResponse(template))
   }
 
+  async getCharacterTemplateById(templateId: string): Promise<CharacterTemplateResponse | null> {
+    const template = await this.characterTemplateRepository.findOne({ where: { id: templateId } })
+    if (!template) return null
+    return this.transformToCharacterTemplateResponse(template)
+  }
+
   async updateCharacterTemplate(
     templateId: string,
     template: CharacterTemplateUpdateBody,

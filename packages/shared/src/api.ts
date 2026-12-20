@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { CharacterAppearanceSchema, CharacterNameSchema } from "./state.js"
 
 export const MAX_MEMBERS_PER_ROOM = 4
 
@@ -95,3 +96,10 @@ export const MessageResponseSchema = z.object({
   text: z.string(),
 })
 export type MessageResponse = z.infer<typeof MessageResponseSchema>
+
+export const CharacterCreateBodySchema = z.object({
+  templateId: z.uuid(),
+  name: CharacterNameSchema,
+  appearance: CharacterAppearanceSchema,
+})
+export type CharacterCreateBody = z.infer<typeof CharacterCreateBodySchema>

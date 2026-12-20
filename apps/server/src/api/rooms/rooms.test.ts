@@ -51,6 +51,7 @@ import { Room } from "./entities/room.entity.js"
 import { RoomMember } from "./entities/room-member.entity.js"
 import { Invitation } from "./entities/invitation.entity.js"
 import { RoomsService } from "./services/rooms.service.js"
+import type { CharactersService } from "./services/characters.service.js"
 import type { MessagesService } from "./services/messages.service.js"
 import { RoomsController } from "./controllers/rooms.controller.js"
 import { InvitationsController } from "./controllers/invitations.controller.js"
@@ -305,10 +306,11 @@ test("RoomsController.createRoom: passes the current user and the body, returns 
     },
   } as unknown as RoomsService
 
-  const result = await new RoomsController(service, {} as MessagesService).createRoom(
-    { name: "Таверна" },
-    ownerId,
-  )
+  const result = await new RoomsController(
+    service,
+    {} as MessagesService,
+    {} as CharactersService,
+  ).createRoom({ name: "Таверна" }, ownerId)
 
   assert.deepEqual(received, [[ownerId, { name: "Таверна" }]])
   assert.equal(result, response)
@@ -452,7 +454,11 @@ test("RoomsController.getRoomsForUserId: passes the current user, returns the se
   } as unknown as RoomsService
 
   assert.deepEqual(
-    await new RoomsController(service, {} as MessagesService).getRoomsForUserId(ownerId),
+    await new RoomsController(
+      service,
+      {} as MessagesService,
+      {} as CharactersService,
+    ).getRoomsForUserId(ownerId),
     [],
   )
   assert.deepEqual(received, [[ownerId]])
@@ -653,11 +659,11 @@ test("RoomsController.updateRoom: passes current user, room id and body to the s
     },
   } as unknown as RoomsService
 
-  const result = await new RoomsController(service, {} as MessagesService).updateRoom(
-    ownerId,
-    roomId,
-    { name: "Пещера" },
-  )
+  const result = await new RoomsController(
+    service,
+    {} as MessagesService,
+    {} as CharactersService,
+  ).updateRoom(ownerId, roomId, { name: "Пещера" })
 
   assert.deepEqual(received, [[ownerId, roomId, { name: "Пещера" }]])
   assert.equal(result, response)
@@ -751,7 +757,10 @@ test("RoomsController.deleteRoomById: waits for the service, so its errors reach
   } as unknown as RoomsService
 
   await assert.rejects(
-    new RoomsController(service, {} as MessagesService).deleteRoomById(ownerId, roomId),
+    new RoomsController(service, {} as MessagesService, {} as CharactersService).deleteRoomById(
+      ownerId,
+      roomId,
+    ),
     NotFoundException,
   )
   assert.deepEqual(received, [[ownerId, roomId]])
@@ -1090,13 +1099,13 @@ test("RoomsController.inviteToRoom: passes current user, room id and invited use
     },
   } as unknown as RoomsService
 
-  const result = await new RoomsController(service, {} as MessagesService).inviteToRoom(
-    ownerId,
-    roomId,
-    {
-      userId: guestId,
-    },
-  )
+  const result = await new RoomsController(
+    service,
+    {} as MessagesService,
+    {} as CharactersService,
+  ).inviteToRoom(ownerId, roomId, {
+    userId: guestId,
+  })
 
   assert.deepEqual(received, [[ownerId, roomId, guestId]])
   assert.equal(result, response)

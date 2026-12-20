@@ -213,6 +213,16 @@ export class RoomsService {
     if (!doesRoomHaveUser) throw new ForbiddenException("User is not in the room")
   }
 
+  async hasGameStartedInRoom(roomId: string): Promise<boolean> {
+    const room = await this.roomRepository.findOne({
+      where: { id: roomId },
+      select: { hasGameStarted: true },
+    })
+    if (!room) throw new NotFoundException("Room not found")
+
+    return room.hasGameStarted
+  }
+
   // The room if the user owns it; throws 404 if there is no such room, 403 if the user is not the owner.
   // Only the selected columns are loaded: the return type lists them so that nothing else is read by mistake.
   private async getOwnedRoom(

@@ -31,6 +31,7 @@ import { RoomsController } from "./controllers/rooms.controller.js"
 import type { Invitation } from "./entities/invitation.entity.js"
 import type { RoomMember } from "./entities/room-member.entity.js"
 import type { Room } from "./entities/room.entity.js"
+import type { CharactersService } from "./services/characters.service.js"
 import { MessagesService } from "./services/messages.service.js"
 import { RoomsService } from "./services/rooms.service.js"
 import type { PostgresGameStore } from "./store/postgres-game-store.js"
@@ -240,7 +241,7 @@ test("RoomsController.processPlayerMessage: passes user, room and text, wraps th
       return "Вокруг тихо."
     },
   } as unknown as MessagesService
-  const controller = new RoomsController({} as RoomsService, messages)
+  const controller = new RoomsController({} as RoomsService, messages, {} as CharactersService)
 
   const result = await controller.processPlayerMessage(userId, roomId, { text: "Осматриваюсь" })
 

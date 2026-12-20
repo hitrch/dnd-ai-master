@@ -10,10 +10,17 @@ import { InvitationsController } from "./controllers/invitations.controller.js"
 import { PostgresGameStore } from "./store/postgres-game-store.js"
 import { ModelModule } from "../model/model.module.js"
 import { MessagesService } from "./services/messages.service.js"
+import { CharactersService } from "./services/characters.service.js"
+import { CharacterTemplatesModule } from "../character-templates/character-templates.module.js"
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Room, RoomMember, Invitation]), UsersModule, ModelModule],
+  imports: [
+    TypeOrmModule.forFeature([Room, RoomMember, Invitation]),
+    UsersModule,
+    ModelModule,
+    CharacterTemplatesModule,
+  ],
   controllers: [RoomsController, InvitationsController],
-  providers: [RoomsService, PostgresGameStore, MessagesService],
+  providers: [RoomsService, PostgresGameStore, MessagesService, CharactersService],
 })
 export class RoomsModule {}

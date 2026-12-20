@@ -9,5 +9,6 @@ import { UsersModule } from "../users/users.module.js"
   imports: [TypeOrmModule.forFeature([CharacterTemplate]), UsersModule],
   controllers: [CharacterTemplatesController],
   providers: [CharacterTemplatesService],
+  exports: [CharacterTemplatesService],
 })
 export class CharacterTemplatesModule {}

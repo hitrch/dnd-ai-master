@@ -26,6 +26,10 @@ import {
   type MessageRequestBody,
   type MessageResponse,
   MessageResponseSchema,
+  CharacterCreateBodySchema,
+  type CharacterCreateBody,
+  CharacterSchema,
+  type Character,
 } from "@dnd/shared"
 import { CurrentUser } from "../../auth/guard/decorators/current-user.decorator.js"
 import {
@@ -45,12 +49,14 @@ import { zodToOpenApiSchema } from "../../common/utils/zod-to-open-api-schema.js
 import { RoomsService } from "../services/rooms.service.js"
 import { UuidPipe, UuidSchema } from "../../common/pipes/uuid.pipe.js"
 import { MessagesService } from "../services/messages.service.js"
+import { CharactersService } from "../services/characters.service.js"
 
 @Controller("rooms")
 export class RoomsController {
   constructor(
     private readonly roomsService: RoomsService,
     private readonly messagesService: MessagesService,
+    private readonly charactersService: CharactersService,
   ) {}
 
   @Post()
@@ -159,5 +165,28 @@ export class RoomsController {
   ): Promise<MessageResponse> {
     const result = await this.messagesService.processMessage(userId, roomId, body.text)
     return { text: result }
+  }
+
+  @Post(":id/character")
+  @ApiParam({ name: "id", schema: zodToOpenApiSchema(UuidSchema) })
+  @ApiBody({ schema: zodToOpenApiSchema(CharacterCreateBodySchema) })
+  @ApiCreatedResponse({
+    schema: zodToOpenApiSchema(CharacterSchema),
+    description: "Character created",
+  })
+  @ApiBadRequestResponse({ description: "Invalid id or request body" })
+  @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
+  @ApiForbiddenResponse({ description: "User not in the room" })
+  @ApiNotFoundResponse({ description: "Room not found or no such template exists" })
+  @ApiConflictResponse({
+    description:
+      "Room already has active action or character already created or game has already started",
+  })
+  async createCharacter(
+    @CurrentUser() userId: string,
+    @Param("id", UuidPipe) roomId: string,
+    @Body(new ZodValidationPipe(CharacterCreateBodySchema)) body: CharacterCreateBody,
+  ): Promise<Character> {
+    return this.charactersService.createCharacter(userId, roomId, body)
   }
 }
