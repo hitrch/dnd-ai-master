@@ -78,7 +78,7 @@ function createService(
     startAction: async (id: string): Promise<GameData> => {
       if (options.startError) throw options.startError
       log.push(`start ${id}`)
-      return { gameState: createInitialState(), history: [], summary: "" }
+      return { gameState: createInitialState(), history: [], summary: "", setting: null }
     },
     commitAction: async (id: string, data: GameData) => {
       log.push(`commit ${id}`)

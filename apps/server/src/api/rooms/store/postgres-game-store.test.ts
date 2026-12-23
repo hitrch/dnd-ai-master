@@ -19,6 +19,7 @@ function storedRow(): Record<string, unknown> {
       { messageType: "model_text", text: "Вокруг тихо." },
     ],
     summary: "Герои пришли в деревню.",
+    setting: "Мрачное фэнтези.",
   }
 }
 
@@ -73,23 +74,34 @@ function newData(): GameData {
     gameState,
     history: [{ messageType: "player_text", text: "Захожу в таверну" }],
     summary: "Новое саммари.",
+    setting: "Мрачное фэнтези.",
   }
 }
 
 // --- startAction ---
 
-test("startAction: returns state, history and summary parsed from the row", async () => {
+test("startAction: returns state, history, summary and setting from the row", async () => {
   const { store } = createStore()
   const data = await store.startAction(roomId)
   assert.deepEqual(data, storedRow())
 })
 
-test("startAction: selects only gameState, history and summary of the room by id", async () => {
+test("startAction: selects only the game data columns of the room by id", async () => {
   const { store, finds } = createStore()
   await store.startAction(roomId)
   assert.equal(finds.length, 1)
   assert.deepEqual(finds[0]?.where, { id: roomId })
-  assert.deepEqual(finds[0]?.select, { gameState: true, history: true, summary: true })
+  assert.deepEqual(finds[0]?.select, {
+    gameState: true,
+    history: true,
+    summary: true,
+    setting: true,
+  })
+})
+
+test("startAction: no setting before the game starts — null", async () => {
+  const { store } = createStore({ rows: { [roomId]: { ...storedRow(), setting: null } } })
+  assert.equal((await store.startAction(roomId)).setting, null)
 })
 
 test("startAction: a second start on a locked room is rejected without reading the database", async () => {
@@ -158,7 +170,7 @@ test("startAction: the validation error names the room", async () => {
 
 // --- commitAction ---
 
-test("commitAction: one update by id with exactly gameState, history and summary", async () => {
+test("commitAction: one update by id with exactly gameState, history and summary, the setting is not written", async () => {
   const { store, updates, finds } = createStore()
   await store.startAction(roomId)
   const data = newData()

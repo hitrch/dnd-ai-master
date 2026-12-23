@@ -42,7 +42,12 @@ const makeState = () =>
   })
 
 // What a freshly created room holds
-const fresh = (): GameData => ({ gameState: makeState(), history: [], summary: "" })
+const fresh = (): GameData => ({
+  gameState: makeState(),
+  history: [],
+  summary: "",
+  setting: null,
+})
 
 test("created room can be read back with the state, an empty history and no summary", async () => {
   const service = new GameStateService()
@@ -120,6 +125,7 @@ const damaged = (): GameData => {
       { messageType: "model_text", text: "Гоблин ранен" },
     ],
     summary: "Герой пришёл к башне",
+    setting: null,
   }
 }
 

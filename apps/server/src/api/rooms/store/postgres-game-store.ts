@@ -57,7 +57,7 @@ export class PostgresGameStore implements ActionStore {
   private async readGameData(roomId: string): Promise<GameData> {
     const room = await this.roomRepository.findOne({
       where: { id: roomId },
-      select: { gameState: true, history: true, summary: true },
+      select: { gameState: true, history: true, summary: true, setting: true },
     })
     if (!room) {
       throw new Error(`Room with id ${roomId} not found`)
@@ -69,6 +69,7 @@ export class PostgresGameStore implements ActionStore {
       gameState,
       history,
       summary: room.summary,
+      setting: room.setting,
     }
   }
 }

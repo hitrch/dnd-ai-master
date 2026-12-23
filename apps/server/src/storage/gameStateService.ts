@@ -13,6 +13,7 @@ export class GameStateService implements ActionStore {
         gameState: structuredClone(gameState),
         history: [],
         summary: "",
+        setting: null,
       },
       isLocked: false,
     })

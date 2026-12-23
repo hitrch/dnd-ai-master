@@ -756,9 +756,14 @@ const ROOM = "room-1"
 
 // In-memory store that records what Master did with the action.
 // Starts with the given state, an empty history and no summary unless they are given.
-function fakeStore(initial: GameState, history: StoryMessage[] = [], summary: string = "") {
+function fakeStore(
+  initial: GameState,
+  history: StoryMessage[] = [],
+  summary: string = "",
+  setting: string | null = null,
+) {
   const log = {
-    current: structuredClone<GameData>({ gameState: initial, history, summary }),
+    current: structuredClone<GameData>({ gameState: initial, history, summary, setting }),
     started: 0,
     committed: [] as GameData[],
     cancelled: 0,
@@ -1547,6 +1552,45 @@ test("handleMessage: history and summary come from the store", async () => {
   assert.match(calls[0]!.systemInstruction, /Story so far: OLD-SUMMARY/)
 })
 
+test("handleMessage: the setting is in the system instruction of every round, next to the rest", async () => {
+  const { store } = fakeStore(state, [], "OLD-SUMMARY", "SETTING-TEXT")
+  const { model, calls } = fakeModel([damage("e1"), say("ok")])
+
+  await new Master(store, ROOM, model, fixed(0.5)).handleMessage("Бью")
+
+  assert.equal(calls.length, 2)
+  for (const { systemInstruction } of calls) {
+    assert.equal(systemInstruction.split("SETTING-TEXT").length - 1, 1)
+    assert.ok(systemInstruction.startsWith(modelDefinition.modelInstruction))
+    assert.match(systemInstruction, /Story so far: OLD-SUMMARY/)
+    assert.match(systemInstruction, /Current game state: \{/)
+  }
+})
+
+test("handleMessage: without a setting the instruction has only the role and the state", async () => {
+  const { store } = fakeStore(state)
+  const { model, calls } = fakeModel([say("ok")])
+
+  await new Master(store, ROOM, model, fixed(0.5)).handleMessage("hi")
+
+  assert.equal(
+    calls[0]!.systemInstruction,
+    modelDefinition.modelInstruction + "\nCurrent game state: " + JSON.stringify(state),
+  )
+})
+
+test("handleMessage: the setting does not go into the summary call", async () => {
+  const { store } = fakeStore(state, [], "", "SETTING-TEXT")
+  const { model, calls } = fakeModel([say("first"), say("second"), say("SUMMARY-1")])
+  const master = new Master(store, ROOM, model, fixed(0.5), 5, 1, 1)
+
+  await master.handleMessage("one")
+  await master.handleMessage("two")
+
+  assert.equal(calls.length, 3)
+  assert.ok(!calls[2]!.systemInstruction.includes("SETTING-TEXT"))
+})
+
 test("handleMessage: a new Master over the same store continues the story", async () => {
   const { store } = fakeStore(state)
   const { model, calls } = fakeModel([say("first"), say("second")])
@@ -1588,6 +1632,7 @@ test("handleMessage: the summary and the trimmed history are written in the same
     gameState: state,
     history: [player("two"), say("second")],
     summary: "SUMMARY-1",
+    setting: null,
   })
 })
 
@@ -1604,6 +1649,7 @@ test("handleMessage: a failed summary commits the old summary and the untrimmed 
     gameState: state,
     history: [player("one"), say("first"), player("two"), say("second")],
     summary: "OLD",
+    setting: null,
   })
 })
 

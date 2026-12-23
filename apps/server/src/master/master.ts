@@ -494,10 +494,14 @@ export class Master {
       const messages: StoryMessage[] = [{ messageType: "player_text", text }]
 
       for (let i = 0; i < this.maxRounds; i++) {
+        const gameSetting = gameData.setting
+          ? `Game takes place in following setting: ${gameData.setting}\n`
+          : ""
         const instructions =
           modelDefinition.modelInstruction +
           (gameData.summary ? "\n" + "Story so far: " + gameData.summary : "") +
           "\n" +
+          gameSetting +
           "Current game state: " +
           JSON.stringify(gameData.gameState)
         const modelResponse = await this.model.generate(

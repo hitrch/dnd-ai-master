@@ -19,4 +19,5 @@ export type GameData = {
   gameState: GameState
   history: StoryMessage[]
   summary: string
+  setting: string | null
 }
