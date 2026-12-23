@@ -65,6 +65,13 @@ test("toContent: player text becomes a user text part", () => {
   assert.deepEqual(c, [{ role: "user", parts: [{ text: "Привет" }] }])
 })
 
+test("toContent: the start of the game becomes a non-empty user text part", () => {
+  const c = translateStoryMessagesToContent([{ messageType: "game_start" }])
+  assert.equal(c.length, 1)
+  assert.equal(c[0]!.role, "user")
+  assert.ok(c[0]!.parts?.[0]?.text)
+})
+
 test("toContent: model text becomes a model text part", () => {
   const c = translateStoryMessagesToContent([{ messageType: "model_text", text: "Тишина." }])
   assert.deepEqual(c, [{ role: "model", parts: [{ text: "Тишина." }] }])

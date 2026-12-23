@@ -33,6 +33,9 @@ export type ToolCall = z.infer<typeof ToolCallSchema>
 
 export const HistoryMessageSchema = z.discriminatedUnion("messageType", [
   z.object({
+    messageType: z.literal("game_start"),
+  }),
+  z.object({
     messageType: z.literal("player_text"),
     text: z.string(),
   }),

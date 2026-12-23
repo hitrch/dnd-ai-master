@@ -48,6 +48,10 @@ export function translateStoryMessagesToContent(messages: StoryMessage[]): Conte
         content.push({ role: "model", parts: parts })
         break
       }
+      case "game_start": {
+        content.push({ role: "user", parts: [{ text: message.messageType }] })
+        break
+      }
       default: {
         const unreachable: never = message
         throw new Error(`Unhandled message type: ${JSON.stringify(unreachable)}`)

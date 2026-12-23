@@ -1,4 +1,4 @@
-import type { ModelProvider, StoryMessage, ToolCall } from "../model/types.js"
+import type { ModelProvider, StoryMessage, ToolCall, ToolDefinition } from "../model/types.js"
 import {
   applyDamage,
   applyHeal,
@@ -22,7 +22,7 @@ import type { GameState } from "@dnd/shared"
 import { isTool } from "../utils.js"
 import { toolDefinitions } from "./toolDefinitions.js"
 import { modelDefinition } from "./modelDefinition.js"
-import type { ActionStore, ToolResult, ToolRunResult } from "../types.js"
+import type { ActionStore, GameData, ToolResult, ToolRunResult } from "../types.js"
 import { z } from "zod"
 
 export type SplitHistoryForSummaryResult = {
@@ -392,15 +392,15 @@ export function executeTools(tools: ToolCall[], gameState: GameState, rng: Rng):
 
 export function findStartOfLastActions(messages: StoryMessage[], actionCount: number) {
   let actionIndex = 0
-  let playerTextCount = 0
+  let actionsFound = 0
 
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]
     if (!message) throw new Error(`Message index out of bounds: ${i}`)
-    if (message.messageType === "player_text") {
-      playerTextCount++
+    if (message.messageType === "player_text" || message.messageType === "game_start") {
+      actionsFound++
       actionIndex = i
-      if (playerTextCount === actionCount) break
+      if (actionsFound === actionCount) break
     }
   }
 
@@ -418,7 +418,8 @@ export function compactHistory(
       (m, index) =>
         index >= firstFullActionIndex ||
         m.messageType === "player_text" ||
-        m.messageType === "model_text",
+        m.messageType === "model_text" ||
+        m.messageType === "game_start",
     )
   }
 
@@ -432,15 +433,15 @@ export function splitHistoryForSummary(
 ): SplitHistoryForSummaryResult {
   const endOfCompactedMessages = findStartOfLastActions(messages, actionsToKeepFull)
   const messagesToSummarize: StoryMessage[] = messages.slice(0, endOfCompactedMessages)
-  let compactedMessageCounter = 0
+  let oldActionsCount = 0
 
   for (const message of messagesToSummarize) {
-    if (message.messageType === "player_text") {
-      compactedMessageCounter++
+    if (message.messageType === "player_text" || message.messageType === "game_start") {
+      oldActionsCount++
     }
   }
 
-  if (compactedMessageCounter >= oldActionsToSummarize) {
+  if (oldActionsCount >= oldActionsToSummarize) {
     return {
       messagesToSummarize,
       messagesToKeep: messages.slice(endOfCompactedMessages),
@@ -488,77 +489,110 @@ export class Master {
     this.oldActionsToSummarize = oldActionsToSummarize
   }
 
-  async handleMessage(text: string): Promise<string> {
+  async startGame(setting: string): Promise<string> {
     const gameData = await this.store.startAction(this.roomId)
+    const messages: StoryMessage[] = [{ messageType: "game_start" }]
     try {
-      const messages: StoryMessage[] = [{ messageType: "player_text", text }]
-
-      for (let i = 0; i < this.maxRounds; i++) {
-        const gameSetting = gameData.setting
-          ? `Game takes place in following setting: ${gameData.setting}\n`
-          : ""
-        const instructions =
-          modelDefinition.modelInstruction +
-          (gameData.summary ? "\n" + "Story so far: " + gameData.summary : "") +
-          "\n" +
-          gameSetting +
-          "Current game state: " +
-          JSON.stringify(gameData.gameState)
-        const modelResponse = await this.model.generate(
-          [...gameData.history, ...messages],
-          toolDefinitions,
-          instructions,
-        )
-        messages.push(modelResponse)
-        switch (modelResponse.messageType) {
-          case "model_text": {
-            gameData.history.push(...messages)
-            gameData.history = compactHistory(gameData.history, this.actionsToKeepFull)
-            const { messagesToSummarize, messagesToKeep } = splitHistoryForSummary(
-              gameData.history,
-              this.actionsToKeepFull,
-              this.oldActionsToSummarize,
-            )
-
-            if (messagesToSummarize.length) {
-              try {
-                const summarizationModelResponse = await this.model.generate(
-                  messagesToSummarize,
-                  [],
-                  modelDefinition.summaryInstruction + "\n" + `Summary so far: ${gameData.summary}`,
-                )
-                if (summarizationModelResponse.messageType === "model_text") {
-                  gameData.summary = summarizationModelResponse.text
-                  gameData.history = messagesToKeep
-                } else {
-                  throw new Error(
-                    `Invalid summarization model response: ${JSON.stringify(summarizationModelResponse)}`,
-                  )
-                }
-              } catch (e) {
-                console.error("Failed to summarize history", e)
-              }
-            }
-
-            await this.store.commitAction(this.roomId, gameData)
-            return modelResponse.text
-          }
-          case "tool_calls": {
-            const executionResult = executeTools(modelResponse.calls, gameData.gameState, this.rng)
-            gameData.gameState = executionResult.state
-            messages.push({ messageType: "tool_results", results: executionResult.results })
-            break
-          }
-          default: {
-            const unreachable: never = modelResponse
-            throw new Error(`Invalid model response: ${JSON.stringify(unreachable)}`)
-          }
-        }
+      if (gameData.setting) {
+        throw new Error("Game already started")
       }
-      throw new Error(`Max round reached ${this.maxRounds}`)
+      gameData.setting = setting
+      const startingTools = toolDefinitions.filter((tool) => tool.name === "change_location")
+      return await this.processAction(
+        gameData,
+        messages,
+        startingTools,
+        modelDefinition.startInstruction,
+      )
     } catch (e) {
       await this.store.cancelAction(this.roomId)
       throw e
     }
+  }
+
+  async handleMessage(text: string): Promise<string> {
+    const gameData = await this.store.startAction(this.roomId)
+    try {
+      const messages: StoryMessage[] = [{ messageType: "player_text", text }]
+      return await this.processAction(gameData, messages, toolDefinitions)
+    } catch (e) {
+      await this.store.cancelAction(this.roomId)
+      throw e
+    }
+  }
+
+  private async processAction(
+    gameData: GameData,
+    messages: StoryMessage[],
+    tools: ToolDefinition[],
+    startInstruction?: string,
+  ): Promise<string> {
+    for (let i = 0; i < this.maxRounds; i++) {
+      const gameSetting = gameData.setting
+        ? `Game takes place in following setting: ${gameData.setting}\n`
+        : ""
+      const startGameInstruction = startInstruction
+        ? `Game start instruction: ${startInstruction}\n`
+        : ""
+      const instructions =
+        modelDefinition.modelInstruction +
+        (gameData.summary ? "\n" + "Story so far: " + gameData.summary : "") +
+        "\n" +
+        gameSetting +
+        startGameInstruction +
+        "Current game state: " +
+        JSON.stringify(gameData.gameState)
+      const modelResponse = await this.model.generate(
+        [...gameData.history, ...messages],
+        tools,
+        instructions,
+      )
+      messages.push(modelResponse)
+      switch (modelResponse.messageType) {
+        case "model_text": {
+          gameData.history.push(...messages)
+          gameData.history = compactHistory(gameData.history, this.actionsToKeepFull)
+          const { messagesToSummarize, messagesToKeep } = splitHistoryForSummary(
+            gameData.history,
+            this.actionsToKeepFull,
+            this.oldActionsToSummarize,
+          )
+
+          if (messagesToSummarize.length) {
+            try {
+              const summarizationModelResponse = await this.model.generate(
+                messagesToSummarize,
+                [],
+                modelDefinition.summaryInstruction + "\n" + `Summary so far: ${gameData.summary}`,
+              )
+              if (summarizationModelResponse.messageType === "model_text") {
+                gameData.summary = summarizationModelResponse.text
+                gameData.history = messagesToKeep
+              } else {
+                throw new Error(
+                  `Invalid summarization model response: ${JSON.stringify(summarizationModelResponse)}`,
+                )
+              }
+            } catch (e) {
+              console.error("Failed to summarize history", e)
+            }
+          }
+
+          await this.store.commitAction(this.roomId, gameData)
+          return modelResponse.text
+        }
+        case "tool_calls": {
+          const executionResult = executeTools(modelResponse.calls, gameData.gameState, this.rng)
+          gameData.gameState = executionResult.state
+          messages.push({ messageType: "tool_results", results: executionResult.results })
+          break
+        }
+        default: {
+          const unreachable: never = modelResponse
+          throw new Error(`Invalid model response: ${JSON.stringify(unreachable)}`)
+        }
+      }
+    }
+    throw new Error(`Max round reached ${this.maxRounds}`)
   }
 }

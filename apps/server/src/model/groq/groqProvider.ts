@@ -132,6 +132,10 @@ export function translateStoryMessagesToMessages(
         })
         break
       }
+      case "game_start": {
+        result.push({ role: "user", content: message.messageType })
+        break
+      }
       default: {
         const unreachable: never = message
         throw new Error(`Unhandled message type: ${JSON.stringify(unreachable)}`)

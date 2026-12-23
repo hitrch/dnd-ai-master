@@ -1539,6 +1539,169 @@ test("handleMessage: tool calls instead of a summary count as a failure and run 
   assert.deepEqual(calls[3]!.messages.slice(0, 2), [player("one"), say("first")])
 })
 
+// ---------- Master.startGame ----------
+
+const gameStart: StoryMessage = { messageType: "game_start" }
+const tavern = { name: "Таверна", description: "Шумно и тепло." }
+const moveTo = (location: { name: string; description: string }): ModelResponse => ({
+  messageType: "tool_calls",
+  calls: [{ name: "change_location", args: location }],
+})
+
+test("startGame: the opening is returned and everything is written in one commit", async () => {
+  const { store, log } = fakeStore(state)
+  const { model } = fakeModel([moveTo(tavern), say("Вы сидите в таверне.")])
+
+  const reply = await new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT")
+
+  assert.equal(reply, "Вы сидите в таверне.")
+  assert.equal(log.started, 1)
+  assert.equal(log.cancelled, 0)
+  assert.equal(log.committed.length, 1)
+  const committed = log.committed[0]!
+  assert.deepEqual(committed.gameState.location, tavern)
+  assert.equal(committed.setting, "SETTING-TEXT")
+  assert.deepEqual(
+    committed.history.map((m) => m.messageType),
+    ["game_start", "tool_calls", "tool_results", "model_text"],
+  )
+})
+
+test("startGame: every round offers only change_location", async () => {
+  const { store } = fakeStore(state)
+  const { model, calls } = fakeModel([moveTo(tavern), say("ok")])
+
+  await new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT")
+
+  assert.equal(calls.length, 2)
+  for (const { tools } of calls) {
+    assert.deepEqual(
+      tools.map((t) => t.name),
+      ["change_location"],
+    )
+  }
+})
+
+test("startGame: every round has the role, the setting, the start instruction and the current state", async () => {
+  const { store } = fakeStore(state)
+  const { model, calls } = fakeModel([moveTo(tavern), say("ok")])
+
+  await new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT")
+
+  assert.deepEqual(calls[0]!.messages, [gameStart])
+  for (const { systemInstruction } of calls) {
+    assert.ok(systemInstruction.startsWith(modelDefinition.modelInstruction))
+    assert.equal(systemInstruction.split("SETTING-TEXT").length - 1, 1)
+    assert.ok(systemInstruction.includes(modelDefinition.startInstruction))
+    assert.match(systemInstruction, /\nCurrent game state: \{/)
+  }
+  assert.ok(!calls[0]!.systemInstruction.includes(tavern.description))
+  assert.ok(calls[1]!.systemInstruction.includes(tavern.description))
+})
+
+test("startGame: an answer without change_location is not an error", async () => {
+  const { store, log } = fakeStore(state)
+  const { model } = fakeModel([say("Вы в пути.")])
+
+  assert.equal(
+    await new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT"),
+    "Вы в пути.",
+  )
+  assert.equal(log.committed.length, 1)
+  assert.deepEqual(log.committed[0]!.gameState, state)
+})
+
+test("startGame: a started game is not started again", async () => {
+  const { store, log } = fakeStore(state, [], "", "OLD-SETTING")
+  const { model, calls } = fakeModel([say("ok")])
+
+  await assert.rejects(
+    new Master(store, ROOM, model, fixed(0.5)).startGame("NEW-SETTING"),
+    /already started/,
+  )
+  assert.equal(calls.length, 0)
+  assert.equal(log.committed.length, 0)
+  assert.equal(log.cancelled, 1)
+})
+
+test("startGame: a model failure cancels the action, and the game can be started again", async () => {
+  const { store, log } = fakeStore(state)
+  const { model } = fakeModel([moveTo(tavern), new Error("Model is down"), say("ok")])
+  const master = new Master(store, ROOM, model, fixed(0.5))
+
+  await assert.rejects(master.startGame("SETTING-TEXT"), /Model is down/)
+  assert.equal(log.cancelled, 1)
+  assert.equal(log.committed.length, 0)
+  assert.equal(log.current.setting, null)
+
+  assert.equal(await master.startGame("SETTING-TEXT"), "ok")
+})
+
+test("startGame: the round limit cancels the action", async () => {
+  const { store, log } = fakeStore(state)
+  const { model, count } = loopingModel()
+
+  await assert.rejects(
+    new Master(store, ROOM, model, fixed(0.5), 3).startGame("SETTING-TEXT"),
+    /Max round/,
+  )
+  assert.equal(count(), 3)
+  assert.equal(log.committed.length, 0)
+  assert.equal(log.cancelled, 1)
+})
+
+test("startGame: a failed start of the action is not cancelled", async () => {
+  const { store, log } = fakeStore(state)
+  log.failStart = true
+  const { model, calls } = fakeModel([say("ok")])
+
+  await assert.rejects(
+    new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT"),
+    /locked/,
+  )
+  assert.equal(calls.length, 0)
+  assert.equal(log.cancelled, 0)
+})
+
+test("handleMessage: after the start — all tools, the setting stays, the start instruction is gone", async () => {
+  const { store } = fakeStore(state)
+  const { model, calls } = fakeModel([say("opening"), say("ok")])
+  const master = new Master(store, ROOM, model, fixed(0.5))
+
+  await master.startGame("SETTING-TEXT")
+  await master.handleMessage("Осматриваюсь")
+
+  const { messages, tools, systemInstruction } = calls[1]!
+  assert.deepEqual(messages, [gameStart, say("opening"), player("Осматриваюсь")])
+  assert.equal(tools.length, toolDefinitions.length)
+  assert.ok(systemInstruction.includes("SETTING-TEXT"))
+  assert.ok(!systemInstruction.includes(modelDefinition.startInstruction))
+  assert.doesNotMatch(systemInstruction, /start instruction|undefined/i)
+})
+
+test("compactHistory: the old start of the game keeps its mark and the opening", () => {
+  const history = [gameStart, callsMsg, resultsMsg, say("opening"), ...action("a"), ...action("b")]
+  assert.deepEqual(compactHistory(history, 1), [
+    gameStart,
+    say("opening"),
+    ...compacted("a"),
+    ...action("b"),
+  ])
+})
+
+test("compactHistory: the start of the game counts as one of the kept actions", () => {
+  const history = [gameStart, callsMsg, resultsMsg, say("opening"), ...action("a")]
+  assert.deepEqual(compactHistory(history, 2), history)
+})
+
+test("splitHistoryForSummary: the start of the game counts as an old action", () => {
+  const history = [gameStart, say("opening"), ...compacted("a"), ...action("b")]
+  assert.deepEqual(splitHistoryForSummary(history, 1, 2), {
+    messagesToSummarize: [gameStart, say("opening"), ...compacted("a")],
+    messagesToKeep: action("b"),
+  })
+})
+
 // --- history and summary live in the store ---
 
 test("handleMessage: history and summary come from the store", async () => {

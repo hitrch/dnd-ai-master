@@ -86,6 +86,12 @@ test("HistorySchema: an empty history is valid", () => {
   assert.deepEqual(HistorySchema.parse([]), [])
 })
 
+test("HistorySchema: the start of the game is a mark without a text", () => {
+  assert.deepEqual(HistorySchema.parse([{ messageType: "game_start" }]), [
+    { messageType: "game_start" },
+  ])
+})
+
 test("HistorySchema: a call without a signature gets no signature key", () => {
   const [message] = HistorySchema.parse([
     { messageType: "tool_calls", calls: [{ name: "roll_check", args: {} }] },

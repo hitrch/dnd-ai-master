@@ -369,6 +369,13 @@ test("toMessages: player text becomes user, model text becomes assistant", () =>
   ])
 })
 
+test("toMessages: the start of the game becomes a non-empty user message", () => {
+  const m = translateStoryMessagesToMessages([{ messageType: "game_start" }], instruction)
+  assert.equal(m.length, 2)
+  assert.equal(m[1]!.role, "user")
+  assert.ok(m[1]!.content)
+})
+
 test("toMessages: tool calls become one assistant message with stringified args", () => {
   const m = translateStoryMessagesToMessages(
     [{ messageType: "tool_calls", calls: [checkCall, damageCall] }],
