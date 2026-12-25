@@ -212,6 +212,15 @@ test("reading during an action returns the last committed data", async () => {
   assert.deepEqual(await service.getRoomById(id), fresh())
 })
 
+test("the start of the game stores the data with the setting and releases the room", async () => {
+  const service = new GameStateService()
+  const id = await service.createRoom(makeState())
+  await service.startAction(id)
+  const data = { ...fresh(), setting: "Dark fantasy" }
+  await service.commitGameStart(id, data)
+  assert.deepEqual(await service.startAction(id), data)
+})
+
 test("commit without an active action is rejected and changes nothing", async () => {
   const service = new GameStateService()
   const id = await service.createRoom(makeState())

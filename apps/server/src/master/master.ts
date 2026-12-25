@@ -498,12 +498,14 @@ export class Master {
       }
       gameData.setting = setting
       const startingTools = toolDefinitions.filter((tool) => tool.name === "change_location")
-      return await this.processAction(
+      const response = await this.processAction(
         gameData,
         messages,
         startingTools,
         modelDefinition.startInstruction,
       )
+      await this.store.commitGameStart(this.roomId, gameData)
+      return response
     } catch (e) {
       await this.store.cancelAction(this.roomId)
       throw e
@@ -514,7 +516,9 @@ export class Master {
     const gameData = await this.store.startAction(this.roomId)
     try {
       const messages: StoryMessage[] = [{ messageType: "player_text", text }]
-      return await this.processAction(gameData, messages, toolDefinitions)
+      const response = await this.processAction(gameData, messages, toolDefinitions)
+      await this.store.commitAction(this.roomId, gameData)
+      return response
     } catch (e) {
       await this.store.cancelAction(this.roomId)
       throw e
@@ -578,7 +582,6 @@ export class Master {
             }
           }
 
-          await this.store.commitAction(this.roomId, gameData)
           return modelResponse.text
         }
         case "tool_calls": {

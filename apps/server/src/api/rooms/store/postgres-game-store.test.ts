@@ -1,10 +1,11 @@
 import "reflect-metadata"
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import type { FindOneOptions, Repository } from "typeorm"
+import type { DataSource, FindOneOptions, Repository } from "typeorm"
 import { createInitialState } from "../../../engine/initialState.js"
 import type { GameData } from "../../../types.js"
-import type { Room } from "../entities/room.entity.js"
+import { Invitation } from "../entities/invitation.entity.js"
+import { Room } from "../entities/room.entity.js"
 import { RoomBusyError } from "../../../storage/errors.js"
 import { PostgresGameStore } from "./postgres-game-store.js"
 
@@ -33,12 +34,17 @@ function deferred(): Deferred {
 }
 
 // Fake Room repository: rows by id, records every findOne/update call.
+// Fake transaction: `steps` is the order of the writes, any error (also of COMMIT itself) rolls everything back.
 function createStore(
   options: {
     rows?: Record<string, Record<string, unknown>>
     findError?: Error
     updateError?: Error
     findGate?: Deferred
+    invitedRoomIds?: string[]
+    deleteError?: Error
+    commitError?: Error
+    commitGate?: Deferred
   } = {},
 ) {
   const rows = options.rows ?? { [roomId]: storedRow() }
@@ -63,8 +69,57 @@ function createStore(
     },
   }
 
-  const store = new PostgresGameStore(repository as unknown as Repository<Room>)
-  return { store, rows, finds, updates }
+  const invitations = { roomIds: options.invitedRoomIds ?? [] }
+  const steps: string[] = []
+  const roomsInTransaction = {
+    update: async (id: string, data: Record<string, unknown>) => {
+      steps.push("update room")
+      return repository.update(id, data)
+    },
+  }
+  const invitationsInTransaction = {
+    delete: async (where: { roomId: string }) => {
+      steps.push("delete invitations")
+      if (options.deleteError) throw options.deleteError
+      const kept = invitations.roomIds.filter((id) => id !== where.roomId)
+      const affected = invitations.roomIds.length - kept.length
+      invitations.roomIds = kept
+      return { affected, raw: [] }
+    },
+  }
+  const manager = {
+    getRepository: (entity: unknown) => {
+      if (entity === Room) return roomsInTransaction
+      if (entity === Invitation) return invitationsInTransaction
+      throw new Error("Unexpected entity in the transaction")
+    },
+    update: (_entity: unknown, id: string, data: Record<string, unknown>) =>
+      roomsInTransaction.update(id, data),
+    delete: (_entity: unknown, where: { roomId: string }) => invitationsInTransaction.delete(where),
+  }
+  const dataSource = {
+    transaction: async (run: (m: typeof manager) => Promise<unknown>) => {
+      const before = { rows: { ...rows }, roomIds: invitations.roomIds }
+      try {
+        const result = await run(manager)
+        steps.push("commit")
+        if (options.commitGate) await options.commitGate.promise
+        if (options.commitError) throw options.commitError
+        return result
+      } catch (e) {
+        for (const id of Object.keys(rows)) delete rows[id]
+        Object.assign(rows, before.rows)
+        invitations.roomIds = before.roomIds
+        throw e
+      }
+    },
+  }
+
+  const store = new PostgresGameStore(
+    repository as unknown as Repository<Room>,
+    dataSource as unknown as DataSource,
+  )
+  return { store, rows, finds, updates, invitations, steps }
 }
 
 function newData(): GameData {
@@ -224,6 +279,86 @@ test("commitAction: database failure — the same error goes up, the lock stays 
   await assert.rejects(store.startAction(roomId), RoomBusyError)
   await assert.doesNotReject(store.cancelAction(roomId))
   await assert.doesNotReject(store.startAction(roomId))
+})
+
+// --- commitGameStart ---
+
+test("commitGameStart: writes the game data, the setting and the started flag", async () => {
+  const { store, updates } = createStore()
+  await store.startAction(roomId)
+  const data = newData()
+  await store.commitGameStart(roomId, data)
+  assert.deepEqual(updates, [{ id: roomId, data: { ...data, hasGameStarted: true } }])
+})
+
+test("commitGameStart: deletes the invitations of this room only", async () => {
+  const { store, invitations } = createStore({ invitedRoomIds: [roomId, otherRoomId, roomId] })
+  await store.startAction(roomId)
+  await store.commitGameStart(roomId, newData())
+  assert.deepEqual(invitations.roomIds, [otherRoomId])
+})
+
+// acceptInvitation locks the room first, then deletes the invitation: the opposite order here is a deadlock
+test("commitGameStart: the room is updated before the invitations, in one transaction", async () => {
+  const { store, steps } = createStore({ invitedRoomIds: [roomId] })
+  await store.startAction(roomId)
+  await store.commitGameStart(roomId, newData())
+  assert.deepEqual(steps, ["update room", "delete invitations", "commit"])
+})
+
+test("commitGameStart: releases the lock", async () => {
+  const { store } = createStore()
+  await store.startAction(roomId)
+  await store.commitGameStart(roomId, newData())
+  await assert.doesNotReject(store.startAction(roomId))
+})
+
+test("commitGameStart: the room stays locked until COMMIT is done", async () => {
+  const commitGate = deferred()
+  const { store, steps } = createStore({ commitGate })
+  await store.startAction(roomId)
+  const commit = store.commitGameStart(roomId, newData())
+  while (!steps.includes("commit")) await new Promise((resolve) => setImmediate(resolve))
+  try {
+    await assert.rejects(store.startAction(roomId), RoomBusyError)
+  } finally {
+    commitGate.release()
+    await commit
+  }
+})
+
+test("commitGameStart: any failure — the same error goes up, rolled back, the lock stays for cancel", async () => {
+  const failure = new Error("connection lost")
+  for (const key of ["updateError", "deleteError", "commitError"] as const) {
+    const { store, rows, invitations } = createStore({ [key]: failure, invitedRoomIds: [roomId] })
+    await store.startAction(roomId)
+    await assert.rejects(store.commitGameStart(roomId, newData()), (e) => e === failure, key)
+    assert.deepEqual(rows[roomId], storedRow(), key)
+    assert.deepEqual(invitations.roomIds, [roomId], key)
+    await assert.doesNotReject(store.cancelAction(roomId), key)
+  }
+})
+
+test("commitGameStart: room deleted during the action — error, the lock stays for cancel", async () => {
+  const { store, rows } = createStore()
+  await store.startAction(roomId)
+  delete rows[roomId]
+  await assert.rejects(store.commitGameStart(roomId, newData()), /no rows affected/)
+  await assert.doesNotReject(store.cancelAction(roomId))
+})
+
+test("commitGameStart: no setting — error before the database, the lock stays for cancel", async () => {
+  const { store, steps } = createStore()
+  await store.startAction(roomId)
+  await assert.rejects(store.commitGameStart(roomId, { ...newData(), setting: null }), /setting/)
+  assert.deepEqual(steps, [])
+  await assert.doesNotReject(store.cancelAction(roomId))
+})
+
+test("commitGameStart: without an active action — rejected, nothing is written", async () => {
+  const { store, steps } = createStore()
+  await assert.rejects(store.commitGameStart(roomId, newData()), /no active action/)
+  assert.deepEqual(steps, [])
 })
 
 // --- cancelAction ---

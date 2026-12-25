@@ -101,7 +101,7 @@ function createService(
   const templatesService = new CharacterTemplatesService({
     findOne: async () => (hasTemplate ? template : null),
   } as unknown as Repository<CharacterTemplate>)
-  const store = new PostgresGameStore(roomRepository)
+  const store = new PostgresGameStore(roomRepository, {} as DataSource)
   const service = new CharactersService(usersService, roomsService, templatesService, store)
   return { service, store, row, updates, control }
 }

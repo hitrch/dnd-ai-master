@@ -769,6 +769,8 @@ function fakeStore(
     cancelled: 0,
     failStart: false,
     failCommit: false,
+    // Which of the commits were made with commitGameStart
+    gameStarts: 0,
   }
   const store: ActionStore = {
     async startAction(roomId) {
@@ -782,6 +784,10 @@ function fakeStore(
       if (log.failCommit) throw new Error("Database is down")
       log.committed.push(structuredClone(s))
       log.current = structuredClone(s)
+    },
+    async commitGameStart(roomId, s) {
+      await store.commitAction(roomId, s)
+      log.gameStarts++
     },
     async cancelAction(roomId) {
       assert.equal(roomId, ROOM)
@@ -1648,6 +1654,32 @@ test("startGame: the round limit cancels the action", async () => {
   assert.equal(count(), 3)
   assert.equal(log.committed.length, 0)
   assert.equal(log.cancelled, 1)
+})
+
+test("startGame: written with commitGameStart, a player message with commitAction", async () => {
+  const { store, log } = fakeStore(state)
+  const { model } = fakeModel([say("opening"), say("ok")])
+  const master = new Master(store, ROOM, model, fixed(0.5))
+
+  await master.startGame("SETTING-TEXT")
+  assert.equal(log.gameStarts, 1)
+
+  await master.handleMessage("Осматриваюсь")
+  assert.equal(log.gameStarts, 1)
+  assert.equal(log.committed.length, 2)
+})
+
+test("startGame: a failed write cancels the action, the same error goes up", async () => {
+  const { store, log } = fakeStore(state)
+  log.failCommit = true
+  const { model } = fakeModel([say("opening")])
+
+  await assert.rejects(
+    new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT"),
+    /Database is down/,
+  )
+  assert.equal(log.cancelled, 1)
+  assert.equal(log.gameStarts, 0)
 })
 
 test("startGame: a failed start of the action is not cancelled", async () => {

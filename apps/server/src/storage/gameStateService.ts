@@ -43,6 +43,10 @@ export class GameStateService implements ActionStore {
     this.rooms.set(id, { data: structuredClone(data), isLocked: false })
   }
 
+  async commitGameStart(id: string, data: GameData): Promise<void> {
+    await this.commitAction(id, data)
+  }
+
   async cancelAction(id: string): Promise<void> {
     const room = this.rooms.get(id)
     if (!room) throw new Error(`Room with id ${id} not found`)
