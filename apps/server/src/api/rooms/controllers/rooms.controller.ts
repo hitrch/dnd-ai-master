@@ -30,6 +30,10 @@ import {
   type CharacterCreateBody,
   CharacterSchema,
   type Character,
+  type GameStartBody,
+  GameStartBodySchema,
+  type GameStartResponse,
+  GameStartResponseSchema,
 } from "@dnd/shared"
 import { CurrentUser } from "../../auth/guard/decorators/current-user.decorator.js"
 import {
@@ -188,5 +192,30 @@ export class RoomsController {
     @Body(new ZodValidationPipe(CharacterCreateBodySchema)) body: CharacterCreateBody,
   ): Promise<Character> {
     return this.charactersService.createCharacter(userId, roomId, body)
+  }
+
+  @Post(":id/start")
+  @ApiParam({ name: "id", schema: zodToOpenApiSchema(UuidSchema) })
+  @ApiBody({ schema: zodToOpenApiSchema(GameStartBodySchema) })
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({
+    schema: zodToOpenApiSchema(GameStartResponseSchema),
+    description: "The Game has started",
+  })
+  @ApiBadRequestResponse({ description: "Invalid id or request body" })
+  @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
+  @ApiForbiddenResponse({ description: "User is not the owner of the room" })
+  @ApiNotFoundResponse({ description: "Room not found" })
+  @ApiConflictResponse({
+    description: "The Game has already started, or not all users created players, or room is busy",
+  })
+  @ApiServiceUnavailableResponse({ description: "Model unavailable, try again later" })
+  async startGame(
+    @CurrentUser() userId: string,
+    @Param("id", UuidPipe) roomId: string,
+    @Body(new ZodValidationPipe(GameStartBodySchema)) body: GameStartBody,
+  ): Promise<GameStartResponse> {
+    const result = await this.messagesService.startGame(userId, roomId, body)
+    return { text: result }
   }
 }

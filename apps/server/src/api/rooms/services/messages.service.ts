@@ -14,8 +14,9 @@ import type { ModelProvider } from "../../../model/types.js"
 import { PostgresGameStore } from "../store/postgres-game-store.js"
 import { Master } from "../../../master/master.js"
 import { maxRounds } from "../../../setup.js"
-import { RoomBusyError } from "../../../storage/errors.js"
+import { GameAlreadyStartedError, RoomBusyError } from "../../../storage/errors.js"
 import { ModelError } from "../../../model/modelError.js"
+import { type GameStartBody } from "@dnd/shared"
 
 @Injectable()
 export class MessagesService {
@@ -38,6 +39,27 @@ export class MessagesService {
       return await master.handleMessage(message)
     } catch (e) {
       if (e instanceof RoomBusyError) throw new ConflictException(e.message)
+      if (e instanceof ModelError) {
+        this.logger.error(e.message)
+        throw new ServiceUnavailableException("Game master is temporarily unavailable")
+      }
+      throw e
+    }
+  }
+
+  async startGame(userId: string, roomId: string, body: GameStartBody): Promise<string> {
+    const user = await this.usersService.findUserById(userId)
+    if (!user) throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
+    const room = await this.roomsService.getOwnedRoom(userId, roomId)
+    if (room.hasGameStarted) throw new ConflictException("The game has already started")
+    await this.roomsService.assertAllMembersHaveCharacters(roomId)
+
+    const master = new Master(this.postgresGameStore, roomId, this.model, Math.random, maxRounds)
+    try {
+      return await master.startGame(body.setting)
+    } catch (e) {
+      if (e instanceof RoomBusyError) throw new ConflictException(e.message)
+      if (e instanceof GameAlreadyStartedError) throw new ConflictException(e.message)
       if (e instanceof ModelError) {
         this.logger.error(e.message)
         throw new ServiceUnavailableException("Game master is temporarily unavailable")

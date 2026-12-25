@@ -4,3 +4,10 @@ export class RoomBusyError extends Error {
     this.name = "RoomBusyError"
   }
 }
+
+export class GameAlreadyStartedError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "GameAlreadyStartedError"
+  }
+}

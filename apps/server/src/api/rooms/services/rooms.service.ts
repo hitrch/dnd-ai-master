@@ -7,6 +7,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common"
 import {
+  GameStateSchema,
   type InvitationCreateResponse,
   type InvitationResponseItem,
   MAX_MEMBERS_PER_ROOM,
@@ -23,6 +24,7 @@ import { INVALID_ACCESS_TOKEN } from "../../auth/guard/guard.types.js"
 import { InjectRepository } from "@nestjs/typeorm"
 import { Invitation } from "../entities/invitation.entity.js"
 import { processPostgresError } from "../../common/utils/postgres-errors.js"
+import { safeParseData } from "../../../utils.js"
 
 @Injectable()
 export class RoomsService {
@@ -225,7 +227,7 @@ export class RoomsService {
 
   // The room if the user owns it; throws 404 if there is no such room, 403 if the user is not the owner.
   // Only the selected columns are loaded: the return type lists them so that nothing else is read by mistake.
-  private async getOwnedRoom(
+  async getOwnedRoom(
     userId: string,
     roomId: string,
   ): Promise<Pick<Room, "id" | "ownerId" | "createdAt" | "hasGameStarted">> {
@@ -237,5 +239,41 @@ export class RoomsService {
     if (room.ownerId !== userId) throw new ForbiddenException("Not the owner of the room")
 
     return room
+  }
+
+  async assertAllMembersHaveCharacters(roomId: string): Promise<void> {
+    const partialRoomUser = await this.getRoomUsersId(roomId)
+    const gameStateResponse = await this.getRoomGameState(roomId)
+    const parsedGameState = safeParseData(
+      gameStateResponse.gameState,
+      GameStateSchema,
+      `roomId: ${roomId}`,
+    )
+    const playersId = parsedGameState.players.map((player) => player.id)
+
+    for (const roomUserId of partialRoomUser) {
+      if (!playersId.includes(roomUserId.userId))
+        throw new ConflictException("Not all users created players")
+    }
+  }
+
+  private async getRoomGameState(roomId: string): Promise<Pick<Room, "gameState">> {
+    const room = await this.roomRepository.findOne({
+      where: { id: roomId },
+      select: { gameState: true },
+    })
+    if (!room) throw new NotFoundException("Room not found")
+
+    return room
+  }
+
+  private async getRoomUsersId(roomId: string): Promise<Pick<RoomMember, "userId">[]> {
+    const roomMembers = await this.roomMemberRepository.find({
+      where: { roomId },
+      select: { userId: true },
+    })
+    if (!roomMembers.length) throw new NotFoundException("Room members not found")
+
+    return roomMembers
   }
 }

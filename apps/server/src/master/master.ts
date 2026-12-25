@@ -24,6 +24,7 @@ import { toolDefinitions } from "./toolDefinitions.js"
 import { modelDefinition } from "./modelDefinition.js"
 import type { ActionStore, GameData, ToolResult, ToolRunResult } from "../types.js"
 import { z } from "zod"
+import { GameAlreadyStartedError } from "../storage/errors.js"
 
 export type SplitHistoryForSummaryResult = {
   messagesToSummarize: StoryMessage[]
@@ -494,7 +495,7 @@ export class Master {
     const messages: StoryMessage[] = [{ messageType: "game_start" }]
     try {
       if (gameData.setting) {
-        throw new Error("Game already started")
+        throw new GameAlreadyStartedError("Game already started")
       }
       gameData.setting = setting
       const startingTools = toolDefinitions.filter((tool) => tool.name === "change_location")

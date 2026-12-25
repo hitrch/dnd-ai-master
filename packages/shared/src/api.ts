@@ -103,3 +103,13 @@ export const CharacterCreateBodySchema = z.object({
   appearance: CharacterAppearanceSchema,
 })
 export type CharacterCreateBody = z.infer<typeof CharacterCreateBodySchema>
+
+export const GameStartBodySchema = z.object({
+  setting: z.string().trim().min(1).max(2000),
+})
+export type GameStartBody = z.infer<typeof GameStartBodySchema>
+
+export const GameStartResponseSchema = z.object({
+  text: z.string(),
+})
+export type GameStartResponse = z.infer<typeof GameStartResponseSchema>
