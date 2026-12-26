@@ -43,7 +43,10 @@ export class InvitationsController {
   @ApiBadRequestResponse({ description: "Invalid id" })
   @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
   @ApiNotFoundResponse({ description: "Invitation not found" })
-  @ApiConflictResponse({ description: "Room is full or invitation is already processed" })
+  @ApiConflictResponse({
+    description:
+      "Room is full, or invitation is already processed, or the game has already started, or the room is busy",
+  })
   async acceptInvitation(
     @CurrentUser() userId: string,
     @Param("id", UuidPipe) invitationId: string,

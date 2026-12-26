@@ -55,6 +55,9 @@ import type { CharactersService } from "./services/characters.service.js"
 import type { MessagesService } from "./services/messages.service.js"
 import { RoomsController } from "./controllers/rooms.controller.js"
 import { InvitationsController } from "./controllers/invitations.controller.js"
+import { PostgresGameStore } from "./store/postgres-game-store.js"
+import { createInitialState } from "../../engine/initialState.js"
+import { RoomBusyError } from "../../storage/errors.js"
 
 const ownerId = "8f0e6a8e-1c1b-4d38-9a51-0d6c7d3f2a11"
 const roomId = "11111111-1111-4111-8111-111111111111"
@@ -135,6 +138,7 @@ function createService(options: { user?: User | null; failMember?: boolean } = {
     service: new RoomsService(
       dataSource,
       usersService,
+      {} as PostgresGameStore,
       {} as Repository<RoomMember>,
       {} as Repository<Room>,
       {} as Repository<Invitation>,
@@ -367,6 +371,7 @@ function listService(options: { user?: User | null; rows?: RoomMember[] } = {}) 
     service: new RoomsService(
       {} as DataSource,
       usersService,
+      {} as PostgresGameStore,
       repository,
       {} as Repository<Room>,
       {} as Repository<Invitation>,
@@ -520,6 +525,7 @@ function renameService(options: { user?: User | null; room?: Room | null } = {})
     service: new RoomsService(
       {} as DataSource,
       usersService,
+      {} as PostgresGameStore,
       {} as Repository<RoomMember>,
       roomRepository,
       {} as Repository<Invitation>,
@@ -851,6 +857,7 @@ function inviteService(
     service: new RoomsService(
       {} as DataSource,
       usersService,
+      {} as PostgresGameStore,
       roomMemberRepository,
       roomRepository,
       invitationRepository,
@@ -1158,6 +1165,7 @@ function invitationListService(options: { user?: User | null; rows?: Invitation[
     service: new RoomsService(
       {} as DataSource,
       usersService,
+      {} as PostgresGameStore,
       {} as Repository<RoomMember>,
       {} as Repository<Room>,
       repository,
@@ -1327,8 +1335,8 @@ test("RoomsController: the invitation list is not served under /rooms", () => {
 type AcceptOp = [operation: string, entity: unknown, options: unknown, manager: unknown]
 
 // Fake DataSource.transaction with rollback over in-memory invitations and members.
-// Every call goes through the transaction's manager (findOne / delete / count / insert with the
-// entity as the first argument); the injected repositories are empty objects and would throw.
+// The invitation is read before the transaction (its op has no manager); everything else goes through
+// the transaction's manager, with the entity as the first argument. The store and its lock are real.
 function acceptService(
   options: {
     user?: User | null
@@ -1337,13 +1345,31 @@ function acceptService(
     members?: number
     deleteAffected?: number | undefined | "real"
     insertError?: Error
+    beforeCommit?: (store: PostgresGameStore) => Promise<void>
   } = {},
 ) {
   const invitations = [...(options.invitations ?? [{ id: invitationId, roomId, userId: guestId }])]
   const room =
     options.room === undefined
-      ? { id: roomId, name: "Таверна", createdAt, gameState: { secret: "must not leak" } }
+      ? {
+          id: roomId,
+          name: "Таверна",
+          createdAt,
+          hasGameStarted: false,
+          gameState: { secret: "must not leak" },
+        }
       : options.room
+  const store = new PostgresGameStore(
+    {
+      findOne: async () => ({
+        gameState: createInitialState(),
+        history: [],
+        summary: "",
+        setting: null,
+      }),
+    } as unknown as Repository<Room>,
+    {} as DataSource,
+  )
   let members = options.members ?? 1
   const ops: AcceptOp[] = []
   const managers: EntityManager[] = []
@@ -1357,12 +1383,6 @@ function acceptService(
       const manager = {
         findOne: async (entity: unknown, findOptions: FindOneOptions) => {
           ops.push(["findOne", entity, findOptions, manager])
-          if (entity === Invitation) {
-            const where = findOptions.where as Record<string, unknown>
-            return (
-              invitations.find((row) => row.id === where.id && row.userId === where.userId) ?? null
-            )
-          }
           if (entity === Room) return room
           throw new Error("unexpected findOne")
         },
@@ -1388,6 +1408,7 @@ function acceptService(
       managers.push(manager)
       try {
         const result = await work(manager)
+        await options.beforeCommit?.(store)
         events.push("commit")
         return result
       } catch (error) {
@@ -1404,15 +1425,24 @@ function acceptService(
       return options.user === undefined ? guest : options.user
     },
   } as unknown as UsersService
+  const invitationRepository = {
+    findOne: async (findOptions: FindOneOptions) => {
+      ops.push(["findOne", Invitation, findOptions, null])
+      const where = findOptions.where as Record<string, unknown>
+      return invitations.find((row) => row.id === where.id && row.userId === where.userId) ?? null
+    },
+  } as unknown as Repository<Invitation>
 
   return {
     service: new RoomsService(
       dataSource,
       usersService,
+      store,
       {} as Repository<RoomMember>,
       {} as Repository<Room>,
-      {} as Repository<Invitation>,
+      invitationRepository,
     ),
+    store,
     ops,
     managers,
     events,
@@ -1455,10 +1485,74 @@ test("RoomsService.acceptInvitation: one transaction, order find -> lock room ->
     ],
   )
   assert.ok(
-    ops.every(([, , , manager]) => manager === managers[0]),
-    "every query goes through the transaction's manager",
+    ops.slice(1).every(([, , , manager]) => manager === managers[0]),
+    "every query after the invitation lookup goes through the transaction's manager",
   )
   assert.deepEqual(events, ["commit"])
+})
+
+// A start succeeds only when nobody holds the room
+async function assertRoomIsFree(store: PostgresGameStore) {
+  await store.startAction(roomId)
+  await store.cancelAction(roomId)
+}
+
+test("RoomsService.acceptInvitation: a busy room -> 409, nothing written, the running action keeps its lock", async () => {
+  const { service, store, managers, invitations, getMembers } = acceptService()
+  await store.startAction(roomId)
+
+  await assert.rejects(service.acceptInvitation(guestId, invitationId), ConflictException)
+
+  assert.equal(managers.length, 0, "no transaction")
+  assert.equal(invitations.length, 1, "the invitation stays")
+  assert.equal(getMembers(), 1)
+  await assert.rejects(store.startAction(roomId), RoomBusyError)
+  await store.cancelAction(roomId)
+})
+
+test("RoomsService.acceptInvitation: the game has started -> 409, the invitation stays", async () => {
+  const { service, store, events, invitations, getMembers } = acceptService({
+    room: { id: roomId, name: "Таверна", createdAt, hasGameStarted: true },
+  })
+
+  await assert.rejects(
+    service.acceptInvitation(guestId, invitationId),
+    assertStatus(409, "The game has already started"),
+  )
+  assert.deepEqual(events, ["rollback"])
+  assert.equal(invitations.length, 1)
+  assert.equal(getMembers(), 1)
+  await assertRoomIsFree(store)
+})
+
+test("RoomsService.acceptInvitation: the room is held until the transaction commits, then released", async () => {
+  let checked = false
+  const { service, store, events } = acceptService({
+    beforeCommit: async (heldStore) => {
+      await assert.rejects(heldStore.startAction(roomId), RoomBusyError)
+      checked = true
+    },
+  })
+
+  await service.acceptInvitation(guestId, invitationId)
+
+  assert.ok(checked)
+  assert.deepEqual(events, ["commit"])
+  await assertRoomIsFree(store)
+})
+
+test("RoomsService.acceptInvitation: every failure after the lock releases the room", async () => {
+  const cases = [
+    { room: null },
+    { deleteAffected: 0 },
+    { members: MAX_MEMBERS_PER_ROOM },
+    { insertError: new Error("connection lost") },
+  ]
+  for (const options of cases) {
+    const { service, store } = acceptService(options)
+    await assert.rejects(service.acceptInvitation(guestId, invitationId))
+    await assertRoomIsFree(store)
+  }
 })
 
 test("RoomsService.acceptInvitation: the invitation is looked up by its id and the token's user", async () => {
@@ -1471,7 +1565,7 @@ test("RoomsService.acceptInvitation: the invitation is looked up by its id and t
   assert.deepEqual(find.where, { id: invitationId, userId: guestId })
 })
 
-test("RoomsService.acceptInvitation: the room row is locked for update, only id, name, createdAt are read", async () => {
+test("RoomsService.acceptInvitation: the room row is locked for update, the game state is not read", async () => {
   const { service, ops } = acceptService()
 
   await service.acceptInvitation(guestId, invitationId)
@@ -1479,7 +1573,7 @@ test("RoomsService.acceptInvitation: the room row is locked for update, only id,
   const find = ops[1]![2] as FindOneOptions<Room>
   assert.deepEqual(find.where, { id: roomId })
   assert.deepEqual(find.lock, { mode: "pessimistic_write" })
-  assert.deepEqual(find.select, { id: true, name: true, createdAt: true })
+  assert.deepEqual(find.select, { id: true, name: true, createdAt: true, hasGameStarted: true })
 })
 
 test("RoomsService.acceptInvitation: deletes this invitation, counts members of its room, inserts the user", async () => {
@@ -1517,7 +1611,7 @@ test("RoomsService.acceptInvitation: someone else's or unknown invitation -> 404
     ops.map(([operation]) => operation),
     ["findOne"],
   )
-  assert.deepEqual(events, ["rollback"])
+  assert.deepEqual(events, [], "no transaction")
   assert.equal(invitations.length, 1, "the other user's invitation stays")
 })
 
@@ -1685,6 +1779,7 @@ function declineService(
     service: new RoomsService(
       {} as DataSource,
       usersService,
+      {} as PostgresGameStore,
       {} as Repository<RoomMember>,
       {} as Repository<Room>,
       repository,

@@ -48,11 +48,12 @@ function createService(
     hasUser?: boolean
     hasRoom?: boolean
     isMember?: boolean
+    hasGameStarted?: boolean
     responses?: unknown[]
     startError?: Error
   } = {},
 ) {
-  const { hasUser = true, hasRoom = true, isMember = true } = options
+  const { hasUser = true, hasRoom = true, isMember = true, hasGameStarted = true } = options
   const responses = [...(options.responses ?? [modelText("Вокруг тихо.")])]
   const log: string[] = []
   const memberLookups: unknown[] = []
@@ -65,13 +66,17 @@ function createService(
   const roomsService = new RoomsService(
     {} as DataSource,
     usersService,
+    {} as PostgresGameStore,
     {
       exists: async ({ where }: { where: unknown }) => {
         memberLookups.push(where)
         return isMember
       },
     } as unknown as Repository<RoomMember>,
-    { exists: async () => hasRoom } as unknown as Repository<Room>,
+    {
+      exists: async () => hasRoom,
+      findOne: async () => (hasRoom ? { hasGameStarted } : null),
+    } as unknown as Repository<Room>,
     {} as Repository<Invitation>,
   )
   const store = {
@@ -128,11 +133,14 @@ test("MessagesService: each message works with its own room", async () => {
   ])
 })
 
-test("MessagesService: 401 / 404 / 403 stop before the game and the model are touched", async () => {
+test("MessagesService: 401 / 404 / 403 / 409 stop before the game and the model are touched", async () => {
   const cases = [
     [{ hasUser: false }, UnauthorizedException],
     [{ hasRoom: false, isMember: false }, NotFoundException],
     [{ isMember: false }, ForbiddenException],
+    // An outsider must not learn whether the game has started
+    [{ isMember: false, hasGameStarted: false }, ForbiddenException],
+    [{ hasGameStarted: false }, ConflictException],
   ] as const
 
   for (const [options, expected] of cases) {

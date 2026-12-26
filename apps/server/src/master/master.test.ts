@@ -1548,6 +1548,7 @@ test("handleMessage: tool calls instead of a summary count as a failure and run 
 // ---------- Master.startGame ----------
 
 const gameStart: StoryMessage = { messageType: "game_start" }
+const canStart = async () => undefined
 const tavern = { name: "Таверна", description: "Шумно и тепло." }
 const moveTo = (location: { name: string; description: string }): ModelResponse => ({
   messageType: "tool_calls",
@@ -1558,7 +1559,7 @@ test("startGame: the opening is returned and everything is written in one commit
   const { store, log } = fakeStore(state)
   const { model } = fakeModel([moveTo(tavern), say("Вы сидите в таверне.")])
 
-  const reply = await new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT")
+  const reply = await new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT", canStart)
 
   assert.equal(reply, "Вы сидите в таверне.")
   assert.equal(log.started, 1)
@@ -1577,7 +1578,7 @@ test("startGame: every round offers only change_location", async () => {
   const { store } = fakeStore(state)
   const { model, calls } = fakeModel([moveTo(tavern), say("ok")])
 
-  await new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT")
+  await new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT", canStart)
 
   assert.equal(calls.length, 2)
   for (const { tools } of calls) {
@@ -1592,7 +1593,7 @@ test("startGame: every round has the role, the setting, the start instruction an
   const { store } = fakeStore(state)
   const { model, calls } = fakeModel([moveTo(tavern), say("ok")])
 
-  await new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT")
+  await new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT", canStart)
 
   assert.deepEqual(calls[0]!.messages, [gameStart])
   for (const { systemInstruction } of calls) {
@@ -1610,7 +1611,7 @@ test("startGame: an answer without change_location is not an error", async () =>
   const { model } = fakeModel([say("Вы в пути.")])
 
   assert.equal(
-    await new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT"),
+    await new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT", canStart),
     "Вы в пути.",
   )
   assert.equal(log.committed.length, 1)
@@ -1622,9 +1623,29 @@ test("startGame: a started game is not started again", async () => {
   const { model, calls } = fakeModel([say("ok")])
 
   await assert.rejects(
-    new Master(store, ROOM, model, fixed(0.5)).startGame("NEW-SETTING"),
+    new Master(store, ROOM, model, fixed(0.5)).startGame("NEW-SETTING", canStart),
     /already started/,
   )
+  assert.equal(calls.length, 0)
+  assert.equal(log.committed.length, 0)
+  assert.equal(log.cancelled, 1)
+})
+
+test("startGame: the start check runs under the lock with the room's data, before the model", async () => {
+  const { store, log } = fakeStore(state)
+  const { model, calls } = fakeModel([say("ok")])
+  const refusal = new Error("Not ready")
+  const checks: unknown[] = []
+
+  await assert.rejects(
+    new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT", async (roomId, data) => {
+      checks.push([roomId, structuredClone(data.gameState), log.started, log.cancelled])
+      throw refusal
+    }),
+    (e) => e === refusal,
+  )
+
+  assert.deepEqual(checks, [[ROOM, state, 1, 0]])
   assert.equal(calls.length, 0)
   assert.equal(log.committed.length, 0)
   assert.equal(log.cancelled, 1)
@@ -1635,12 +1656,12 @@ test("startGame: a model failure cancels the action, and the game can be started
   const { model } = fakeModel([moveTo(tavern), new Error("Model is down"), say("ok")])
   const master = new Master(store, ROOM, model, fixed(0.5))
 
-  await assert.rejects(master.startGame("SETTING-TEXT"), /Model is down/)
+  await assert.rejects(master.startGame("SETTING-TEXT", canStart), /Model is down/)
   assert.equal(log.cancelled, 1)
   assert.equal(log.committed.length, 0)
   assert.equal(log.current.setting, null)
 
-  assert.equal(await master.startGame("SETTING-TEXT"), "ok")
+  assert.equal(await master.startGame("SETTING-TEXT", canStart), "ok")
 })
 
 test("startGame: the round limit cancels the action", async () => {
@@ -1648,7 +1669,7 @@ test("startGame: the round limit cancels the action", async () => {
   const { model, count } = loopingModel()
 
   await assert.rejects(
-    new Master(store, ROOM, model, fixed(0.5), 3).startGame("SETTING-TEXT"),
+    new Master(store, ROOM, model, fixed(0.5), 3).startGame("SETTING-TEXT", canStart),
     /Max round/,
   )
   assert.equal(count(), 3)
@@ -1661,7 +1682,7 @@ test("startGame: written with commitGameStart, a player message with commitActio
   const { model } = fakeModel([say("opening"), say("ok")])
   const master = new Master(store, ROOM, model, fixed(0.5))
 
-  await master.startGame("SETTING-TEXT")
+  await master.startGame("SETTING-TEXT", canStart)
   assert.equal(log.gameStarts, 1)
 
   await master.handleMessage("Осматриваюсь")
@@ -1675,7 +1696,7 @@ test("startGame: a failed write cancels the action, the same error goes up", asy
   const { model } = fakeModel([say("opening")])
 
   await assert.rejects(
-    new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT"),
+    new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT", canStart),
     /Database is down/,
   )
   assert.equal(log.cancelled, 1)
@@ -1688,7 +1709,7 @@ test("startGame: a failed start of the action is not cancelled", async () => {
   const { model, calls } = fakeModel([say("ok")])
 
   await assert.rejects(
-    new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT"),
+    new Master(store, ROOM, model, fixed(0.5)).startGame("SETTING-TEXT", canStart),
     /locked/,
   )
   assert.equal(calls.length, 0)
@@ -1700,7 +1721,7 @@ test("handleMessage: after the start — all tools, the setting stays, the start
   const { model, calls } = fakeModel([say("opening"), say("ok")])
   const master = new Master(store, ROOM, model, fixed(0.5))
 
-  await master.startGame("SETTING-TEXT")
+  await master.startGame("SETTING-TEXT", canStart)
   await master.handleMessage("Осматриваюсь")
 
   const { messages, tools, systemInstruction } = calls[1]!

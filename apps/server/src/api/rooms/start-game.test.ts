@@ -79,7 +79,6 @@ function createService(
     hasGameStarted?: boolean
     members?: string[]
     characters?: readonly string[]
-    gameState?: unknown
     response?: ModelResponse | Error
     startError?: Error
     // The setting the store sees under the lock: not null when another start won the race
@@ -87,7 +86,7 @@ function createService(
   } = {},
 ) {
   const { hasUser = true, hasRoom = true, members = [ownerId, friendId] } = options
-  const gameState = options.gameState ?? stateWithCharacters(options.characters ?? members)
+  const gameState = stateWithCharacters(options.characters ?? members)
   const room = {
     id: roomId,
     ownerId,
@@ -104,8 +103,12 @@ function createService(
   const roomsService = new RoomsService(
     {} as DataSource,
     usersService,
+    {} as PostgresGameStore,
     {
-      find: async () => (hasRoom ? members.map((userId) => ({ userId })) : []),
+      find: async () => {
+        log.push("members")
+        return hasRoom ? members.map((userId) => ({ userId })) : []
+      },
     } as unknown as Repository<RoomMember>,
     {
       findOne: async ({ select }: { select?: Record<string, unknown> }) =>
@@ -118,7 +121,7 @@ function createService(
       if (options.startError) throw options.startError
       log.push("start")
       return {
-        gameState: structuredClone(gameState) as GameState,
+        gameState: structuredClone(gameState),
         history: [],
         summary: "",
         setting: options.settingUnderLock ?? null,
@@ -147,7 +150,7 @@ test("startGame: the owner gets the opening, the setting is committed", async ()
   const { service, log, commits } = createService()
 
   assert.equal(await service.startGame(ownerId, roomId, body), "Вы в таверне.")
-  assert.deepEqual(log, ["start", "model", "commit game start"])
+  assert.deepEqual(log, ["start", "members", "model", "commit game start"])
   assert.equal(commits[0]?.setting, body.setting)
 })
 
@@ -162,7 +165,6 @@ test("startGame: 401 / 404 / 403 / 409 stop before the game and the model are to
     ["no room", ownerId, { hasRoom: false }, NotFoundException],
     ["not the owner", friendId, {}, ForbiddenException],
     ["already started", ownerId, { hasGameStarted: true }, ConflictException],
-    ["no character", ownerId, { characters: [ownerId] }, ConflictException],
   ] as const
 
   for (const [name, userId, options, expected] of cases) {
@@ -170,6 +172,13 @@ test("startGame: 401 / 404 / 403 / 409 stop before the game and the model are to
     await assert.rejects(service.startGame(userId, roomId, body), expected, name)
     assert.deepEqual(log, [], name)
   }
+})
+
+test("startGame: a member without a character is 409: checked under the lock, the model is not called", async () => {
+  const { service, log } = createService({ characters: [ownerId] })
+
+  await assert.rejects(service.startGame(ownerId, roomId, body), ConflictException)
+  assert.deepEqual(log, ["start", "members", "cancel"])
 })
 
 test("startGame: not the owner is 403 whatever the state of the room is", async () => {
@@ -202,7 +211,7 @@ test("startGame: ModelError is 503, details go to the log and not to the client"
     assert.doesNotMatch(JSON.stringify(e.getResponse()), /groq secret/)
     return true
   })
-  assert.deepEqual(log, ["start", "model", "cancel"])
+  assert.deepEqual(log, ["start", "members", "model", "cancel"])
   assert.equal(logged.mock.callCount(), 1)
 })
 
@@ -210,12 +219,6 @@ test("startGame: unexpected failures are not disguised", async () => {
   const failure = new Error("something broke")
   const { service } = createService({ response: failure })
   await assert.rejects(service.startGame(ownerId, roomId, body), (e) => e === failure)
-
-  const broken = createService({ gameState: { location: 5 } })
-  await assert.rejects(
-    broken.service.startGame(ownerId, roomId, body),
-    (e: Error) => /Validation failed/.test(e.message) && e.message.includes(roomId),
-  )
 })
 
 test("GameStartBodySchema: trims, 1..2000 characters", () => {

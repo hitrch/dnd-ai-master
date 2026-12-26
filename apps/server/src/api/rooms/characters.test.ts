@@ -84,9 +84,11 @@ function createService(
       return { affected: 1 }
     },
   } as unknown as Repository<Room>
+  const store = new PostgresGameStore(roomRepository, {} as DataSource)
   const roomsService = new RoomsService(
     {} as DataSource,
     usersService,
+    store,
     { exists: async () => isMember } as unknown as Repository<RoomMember>,
     roomRepository,
     {} as Repository<Invitation>,
@@ -101,7 +103,6 @@ function createService(
   const templatesService = new CharacterTemplatesService({
     findOne: async () => (hasTemplate ? template : null),
   } as unknown as Repository<CharacterTemplate>)
-  const store = new PostgresGameStore(roomRepository, {} as DataSource)
   const service = new CharactersService(usersService, roomsService, templatesService, store)
   return { service, store, row, updates, control }
 }

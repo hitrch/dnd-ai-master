@@ -7,7 +7,6 @@ import {
   UnauthorizedException,
 } from "@nestjs/common"
 import {
-  GameStateSchema,
   type InvitationCreateResponse,
   type InvitationResponseItem,
   MAX_MEMBERS_PER_ROOM,
@@ -24,7 +23,9 @@ import { INVALID_ACCESS_TOKEN } from "../../auth/guard/guard.types.js"
 import { InjectRepository } from "@nestjs/typeorm"
 import { Invitation } from "../entities/invitation.entity.js"
 import { processPostgresError } from "../../common/utils/postgres-errors.js"
-import { safeParseData } from "../../../utils.js"
+import { PostgresGameStore } from "../store/postgres-game-store.js"
+import { RoomBusyError } from "../../../storage/errors.js"
+import type { GameData } from "../../../types.js"
 
 @Injectable()
 export class RoomsService {
@@ -33,6 +34,7 @@ export class RoomsService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly usersService: UsersService,
+    private readonly postgresGameStore: PostgresGameStore,
     @InjectRepository(RoomMember) private readonly roomMemberRepository: Repository<RoomMember>,
     @InjectRepository(Room) private readonly roomRepository: Repository<Room>,
     @InjectRepository(Invitation) private readonly invitationRepository: Repository<Invitation>,
@@ -165,34 +167,47 @@ export class RoomsService {
     const user = await this.usersService.findUserById(userId)
     if (!user) throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
 
-    return await this.dataSource.transaction(async (manager) => {
-      const invitation = await manager.findOne(Invitation, {
-        where: { id: invitationId, userId },
-      })
-      if (!invitation) throw new NotFoundException("Invitation not found")
-
-      // locking room as it's the shared wanted one
-      const room = await manager.findOne(Room, {
-        where: { id: invitation.roomId },
-        select: { id: true, name: true, createdAt: true },
-        lock: { mode: "pessimistic_write" },
-      })
-      if (!room) throw new NotFoundException("Room not found")
-
-      // delete stays before, so if tried to delete twice, insert won't fail with 23505 -> 500
-      const deleteResult = await manager.delete(Invitation, { id: invitationId })
-      if (!deleteResult.affected) throw new ConflictException("Invitation is already processed")
-
-      const members = await manager.count(RoomMember, { where: { roomId: invitation.roomId } })
-      if (members >= MAX_MEMBERS_PER_ROOM) throw new ConflictException("Room is full")
-
-      await manager.insert(RoomMember, { roomId: invitation.roomId, userId })
-      return {
-        id: room.id,
-        name: room.name,
-        createdAt: room.createdAt.toISOString(),
-      }
+    const invitation = await this.invitationRepository.findOne({
+      where: { id: invitationId, userId },
     })
+    if (!invitation) throw new NotFoundException("Invitation not found")
+
+    // locking room in store
+    try {
+      await this.postgresGameStore.startAction(invitation.roomId)
+    } catch (e) {
+      if (e instanceof RoomBusyError) throw new ConflictException(e.message)
+      throw e
+    }
+
+    return await this.dataSource
+      .transaction(async (manager) => {
+        // locking room as it's the shared wanted one
+        const room = await manager.findOne(Room, {
+          where: { id: invitation.roomId },
+          select: { id: true, name: true, createdAt: true, hasGameStarted: true },
+          lock: { mode: "pessimistic_write" },
+        })
+        if (!room) throw new NotFoundException("Room not found")
+        if (room.hasGameStarted) throw new ConflictException("The game has already started")
+
+        // delete stays before, so if tried to delete twice, insert won't fail with 23505 -> 500
+        const deleteResult = await manager.delete(Invitation, { id: invitationId })
+        if (!deleteResult.affected) throw new ConflictException("Invitation is already processed")
+
+        const members = await manager.count(RoomMember, { where: { roomId: invitation.roomId } })
+        if (members >= MAX_MEMBERS_PER_ROOM) throw new ConflictException("Room is full")
+
+        await manager.insert(RoomMember, { roomId: invitation.roomId, userId })
+        return {
+          id: room.id,
+          name: room.name,
+          createdAt: room.createdAt.toISOString(),
+        }
+      })
+      .finally(async () => {
+        await this.postgresGameStore.cancelAction(invitation.roomId)
+      })
   }
 
   async declineInvitation(userId: string, invitationId: string): Promise<void> {
@@ -241,30 +256,14 @@ export class RoomsService {
     return room
   }
 
-  async assertAllMembersHaveCharacters(roomId: string): Promise<void> {
+  async assertAllMembersHaveCharacters(roomId: string, gameData: GameData): Promise<void> {
     const partialRoomUser = await this.getRoomUsersId(roomId)
-    const gameStateResponse = await this.getRoomGameState(roomId)
-    const parsedGameState = safeParseData(
-      gameStateResponse.gameState,
-      GameStateSchema,
-      `roomId: ${roomId}`,
-    )
-    const playersId = parsedGameState.players.map((player) => player.id)
+    const playersId = gameData.gameState.players.map((player) => player.id)
 
     for (const roomUserId of partialRoomUser) {
       if (!playersId.includes(roomUserId.userId))
         throw new ConflictException("Not all users created players")
     }
-  }
-
-  private async getRoomGameState(roomId: string): Promise<Pick<Room, "gameState">> {
-    const room = await this.roomRepository.findOne({
-      where: { id: roomId },
-      select: { gameState: true },
-    })
-    if (!room) throw new NotFoundException("Room not found")
-
-    return room
   }
 
   private async getRoomUsersId(roomId: string): Promise<Pick<RoomMember, "userId">[]> {

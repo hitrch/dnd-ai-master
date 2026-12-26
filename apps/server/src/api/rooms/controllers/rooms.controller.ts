@@ -160,7 +160,9 @@ export class RoomsController {
   @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
   @ApiForbiddenResponse({ description: "User not in the room" })
   @ApiNotFoundResponse({ description: "Room not found" })
-  @ApiConflictResponse({ description: "Room already has active action" })
+  @ApiConflictResponse({
+    description: "Room already has active action, or the game has not yet started",
+  })
   @ApiServiceUnavailableResponse({ description: "Model unavailable, try again later" })
   async processPlayerMessage(
     @CurrentUser() userId: string,

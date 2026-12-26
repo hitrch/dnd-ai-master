@@ -34,6 +34,9 @@ export class MessagesService {
     if (!user) throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
 
     await this.roomsService.assertRoomMember(userId, roomId)
+    const hasGameStarted = await this.roomsService.hasGameStartedInRoom(roomId)
+    if (!hasGameStarted) throw new ConflictException("The game has not yet started")
+
     const master = new Master(this.postgresGameStore, roomId, this.model, Math.random, maxRounds)
     try {
       return await master.handleMessage(message)
@@ -52,11 +55,13 @@ export class MessagesService {
     if (!user) throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
     const room = await this.roomsService.getOwnedRoom(userId, roomId)
     if (room.hasGameStarted) throw new ConflictException("The game has already started")
-    await this.roomsService.assertAllMembersHaveCharacters(roomId)
 
     const master = new Master(this.postgresGameStore, roomId, this.model, Math.random, maxRounds)
     try {
-      return await master.startGame(body.setting)
+      return await master.startGame(
+        body.setting,
+        this.roomsService.assertAllMembersHaveCharacters.bind(this.roomsService),
+      )
     } catch (e) {
       if (e instanceof RoomBusyError) throw new ConflictException(e.message)
       if (e instanceof GameAlreadyStartedError) throw new ConflictException(e.message)

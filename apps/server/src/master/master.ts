@@ -490,13 +490,18 @@ export class Master {
     this.oldActionsToSummarize = oldActionsToSummarize
   }
 
-  async startGame(setting: string): Promise<string> {
+  async startGame(
+    setting: string,
+    assertCanStart: (roomId: string, data: GameData) => Promise<void>,
+  ): Promise<string> {
     const gameData = await this.store.startAction(this.roomId)
     const messages: StoryMessage[] = [{ messageType: "game_start" }]
     try {
       if (gameData.setting) {
         throw new GameAlreadyStartedError("Game already started")
       }
+      await assertCanStart(this.roomId, gameData)
+
       gameData.setting = setting
       const startingTools = toolDefinitions.filter((tool) => tool.name === "change_location")
       const response = await this.processAction(
