@@ -17,7 +17,7 @@ import {
   updateWorldBook,
 } from "../engine/engine.js"
 import type { Rng } from "../engine/engine.js"
-import { ToolArgsSchemas } from "@dnd/shared"
+import { type Character, ToolArgsSchemas } from "@dnd/shared"
 import type { GameState } from "@dnd/shared"
 import { isTool } from "../utils.js"
 import { toolDefinitions } from "./toolDefinitions.js"
@@ -427,6 +427,19 @@ export function compactHistory(
   return messages
 }
 
+export function addAuthorNames(messages: StoryMessage[], characters: Character[]): StoryMessage[] {
+  return messages.map((message) => {
+    return message.messageType === "player_text"
+      ? {
+          ...message,
+          text:
+            `${characters.find((character) => character.id === message.characterId)?.name ?? "Unknown"}: ` +
+            message.text,
+        }
+      : message
+  })
+}
+
 export function splitHistoryForSummary(
   messages: StoryMessage[],
   actionsToKeepFull: number,
@@ -518,10 +531,13 @@ export class Master {
     }
   }
 
-  async handleMessage(text: string): Promise<string> {
+  async handleMessage(text: string, characterId: string): Promise<string> {
     const gameData = await this.store.startAction(this.roomId)
     try {
-      const messages: StoryMessage[] = [{ messageType: "player_text", text }]
+      if (!gameData.gameState.players.some((character) => character.id === characterId))
+        throw new Error(`Character with id ${characterId} not found`)
+
+      const messages: StoryMessage[] = [{ messageType: "player_text", text, characterId }]
       const response = await this.processAction(gameData, messages, toolDefinitions)
       await this.store.commitAction(this.roomId, gameData)
       return response
@@ -553,7 +569,7 @@ export class Master {
         "Current game state: " +
         JSON.stringify(gameData.gameState)
       const modelResponse = await this.model.generate(
-        [...gameData.history, ...messages],
+        addAuthorNames([...gameData.history, ...messages], gameData.gameState.players),
         tools,
         instructions,
       )
@@ -571,7 +587,7 @@ export class Master {
           if (messagesToSummarize.length) {
             try {
               const summarizationModelResponse = await this.model.generate(
-                messagesToSummarize,
+                addAuthorNames(messagesToSummarize, gameData.gameState.players),
                 [],
                 modelDefinition.summaryInstruction + "\n" + `Summary so far: ${gameData.summary}`,
               )

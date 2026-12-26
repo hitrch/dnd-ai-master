@@ -5,7 +5,9 @@ import { ModelError } from "./modelError.js"
 import type { ModelProvider, ModelResponse, StoryMessage, ToolDefinition } from "./types.js"
 
 const okResponse: ModelResponse = { messageType: "model_text", text: "Дверь открыта." }
-const messages: StoryMessage[] = [{ messageType: "player_text", text: "Открываю дверь." }]
+const messages: StoryMessage[] = [
+  { messageType: "player_text", text: "Открываю дверь.", characterId: "p1" },
+]
 const tools: ToolDefinition[] = []
 const instruction = "You are the master."
 

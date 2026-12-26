@@ -39,7 +39,7 @@ export class MessagesService {
 
     const master = new Master(this.postgresGameStore, roomId, this.model, Math.random, maxRounds)
     try {
-      return await master.handleMessage(message)
+      return await master.handleMessage(message, userId)
     } catch (e) {
       if (e instanceof RoomBusyError) throw new ConflictException(e.message)
       if (e instanceof ModelError) {

@@ -61,7 +61,9 @@ function geminiResponse(parts: Part[] | undefined): GenerateContentResponse {
 // ---------- translateStoryMessagesToContent ----------
 
 test("toContent: player text becomes a user text part", () => {
-  const c = translateStoryMessagesToContent([{ messageType: "player_text", text: "Привет" }])
+  const c = translateStoryMessagesToContent([
+    { messageType: "player_text", text: "Привет", characterId: "p1" },
+  ])
   assert.deepEqual(c, [{ role: "user", parts: [{ text: "Привет" }] }])
 })
 
@@ -151,7 +153,7 @@ test("toContent: a failed result becomes a functionResponse with the error objec
 
 test("toContent: order and count of messages are preserved", () => {
   const c = translateStoryMessagesToContent([
-    { messageType: "player_text", text: "Бью" },
+    { messageType: "player_text", text: "Бью", characterId: "p1" },
     {
       messageType: "tool_calls",
       calls: [

@@ -38,6 +38,7 @@ export const HistoryMessageSchema = z.discriminatedUnion("messageType", [
   z.object({
     messageType: z.literal("player_text"),
     text: z.string(),
+    characterId: z.string(),
   }),
   z.object({
     messageType: z.literal("model_text"),

@@ -18,6 +18,8 @@ const master = new Master(
   maxRounds,
 )
 const room = await store.getRoomById(roomId)
+const characterId = room?.gameState.players[0]?.id
+if (!characterId) throw new Error("The sample state has no player character")
 rl.setPrompt("> ")
 
 console.log(room?.gameState.location)
@@ -30,7 +32,7 @@ for await (const line of rl) {
     console.dir((await store.getRoomById(roomId))?.gameState, { depth: null })
   else if (trimmedLine) {
     try {
-      const response = await master.handleMessage(trimmedLine)
+      const response = await master.handleMessage(trimmedLine, characterId)
       console.log(response)
     } catch (e) {
       console.error(e instanceof Error ? e.message : String(e))

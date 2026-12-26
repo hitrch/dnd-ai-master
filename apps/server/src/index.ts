@@ -11,6 +11,9 @@ const roomId = await store.createRoom(createSampleState())
 const model = createModel(ModelProviderOptionsSchema.parse(process.env), { logging: true })
 const master = new Master(store, roomId, model, Math.random, maxRounds)
 
-const answer = await master.handleMessage("Крадусь мимо гоблина-часового к двери башни.")
+const answer = await master.handleMessage(
+  "Крадусь мимо гоблина-часового к двери башни.",
+  "p1", // the only character of the sample state
+)
 console.log("[answer]", answer)
 console.dir((await store.getRoomById(roomId))?.gameState, { depth: null })

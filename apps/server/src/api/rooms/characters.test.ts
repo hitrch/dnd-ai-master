@@ -48,7 +48,9 @@ const templateData: CharacterTemplateData = {
   skills: { athletics: 5 },
   inventory: [{ kind: "other", name: "Верёвка", description: "15 метров" }],
 }
-const history: StoryMessage[] = [{ messageType: "player_text", text: "Привет" }]
+const history: StoryMessage[] = [
+  { messageType: "player_text", text: "Привет", characterId: otherUserId },
+]
 
 // Real services and the real store (with its lock) over fake repositories
 function createService(

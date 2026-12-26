@@ -51,7 +51,7 @@ function realHistory(): StoryMessage[] {
     () => 0.5,
   )
   return [
-    { messageType: "player_text", text: "Бью гоблина" },
+    { messageType: "player_text", text: "Бью гоблина", characterId: "p1" },
     {
       messageType: "tool_calls",
       calls: [
@@ -112,8 +112,12 @@ test("HistorySchema: an unknown message type is rejected", () => {
 })
 
 test("HistorySchema: text messages need a string text", () => {
-  rejects([{ messageType: "player_text" }])
+  rejects([{ messageType: "player_text", characterId: "p1" }])
   rejects([{ messageType: "model_text", text: 1 }])
+})
+
+test("HistorySchema: a player's message needs its author", () => {
+  rejects([{ messageType: "player_text", text: "x" }])
 })
 
 test("HistorySchema: tool_calls needs at least one well-formed call", () => {

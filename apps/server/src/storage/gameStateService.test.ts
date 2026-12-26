@@ -70,7 +70,7 @@ test("mutating the read copy does not change the stored data", async () => {
   assert.ok(copy)
   copy.gameState.players[0]!.hp = 0
   copy.gameState.players[0]!.skills.stealth = 99
-  copy.history.push({ messageType: "player_text", text: "x" })
+  copy.history.push({ messageType: "player_text", text: "x", characterId: "p1" })
   copy.summary = "x"
 
   assert.deepEqual(await service.getRoomById(id), fresh())
@@ -121,7 +121,7 @@ const damaged = (): GameData => {
   return {
     gameState: s,
     history: [
-      { messageType: "player_text", text: "Бью гоблина" },
+      { messageType: "player_text", text: "Бью гоблина", characterId: "p1" },
       { messageType: "model_text", text: "Гоблин ранен" },
     ],
     summary: "Герой пришёл к башне",
@@ -140,7 +140,7 @@ test("mutating the draft does not change the stored data", async () => {
   const id = await service.createRoom(makeState())
   const draft = await service.startAction(id)
   draft.gameState.enemies[0]!.hp = 0
-  draft.history.push({ messageType: "player_text", text: "x" })
+  draft.history.push({ messageType: "player_text", text: "x", characterId: "p1" })
   draft.summary = "x"
   assert.deepEqual(await service.getRoomById(id), fresh())
 })
@@ -198,7 +198,7 @@ test("cancel keeps the previous data and releases the lock", async () => {
   const id = await service.createRoom(makeState())
   const draft = await service.startAction(id)
   draft.gameState.enemies[0]!.hp = 0
-  draft.history.push({ messageType: "player_text", text: "x" })
+  draft.history.push({ messageType: "player_text", text: "x", characterId: "p1" })
   draft.summary = "x"
   await service.cancelAction(id)
   assert.deepEqual(await service.getRoomById(id), fresh())

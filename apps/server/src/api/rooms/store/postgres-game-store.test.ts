@@ -16,7 +16,7 @@ function storedRow(): Record<string, unknown> {
   return {
     gameState: createInitialState(),
     history: [
-      { messageType: "player_text", text: "Осматриваюсь" },
+      { messageType: "player_text", text: "Осматриваюсь", characterId: "p1" },
       { messageType: "model_text", text: "Вокруг тихо." },
     ],
     summary: "Герои пришли в деревню.",
@@ -127,7 +127,7 @@ function newData(): GameData {
   gameState.location = { name: "Таверна", description: "Шумно и тепло." }
   return {
     gameState,
-    history: [{ messageType: "player_text", text: "Захожу в таверну" }],
+    history: [{ messageType: "player_text", text: "Захожу в таверну", characterId: "p1" }],
     summary: "Новое саммари.",
     setting: "Мрачное фэнтези.",
   }

@@ -18,7 +18,7 @@ import {
 } from "@nestjs/common/constants.js"
 import { MessageRequestSchema } from "@dnd/shared"
 import type { DataSource, Repository } from "typeorm"
-import { createInitialState } from "../../engine/initialState.js"
+import { addCharacterToState, createInitialState } from "../../engine/initialState.js"
 import { ModelError } from "../../model/modelError.js"
 import type { ModelProvider, ModelResponse, StoryMessage } from "../../model/types.js"
 import { RoomBusyError } from "../../storage/errors.js"
@@ -41,6 +41,16 @@ const roomId = "11111111-1111-4111-8111-111111111111"
 const otherRoomId = "22222222-2222-4222-8222-222222222222"
 
 const modelText = (text: string): ModelResponse => ({ messageType: "model_text", text })
+
+function stateWithCharacter() {
+  const state = addCharacterToState(
+    createInitialState(),
+    { maxHp: 12, armorClass: 15, initiativeModifier: 1, skills: {}, money: 0, inventory: [] },
+    { userId, name: "Мирра", appearance: "" },
+  )
+  assert.ok(state)
+  return state
+}
 
 // Real RoomsService and Master over fake repositories, store and model
 function createService(
@@ -83,7 +93,7 @@ function createService(
     startAction: async (id: string): Promise<GameData> => {
       if (options.startError) throw options.startError
       log.push(`start ${id}`)
-      return { gameState: createInitialState(), history: [], summary: "", setting: null }
+      return { gameState: stateWithCharacter(), history: [], summary: "", setting: null }
     },
     commitAction: async (id: string, data: GameData) => {
       log.push(`commit ${id}`)
@@ -111,10 +121,12 @@ test("MessagesService: a member's text goes to the model, the answer is committe
   assert.equal(await service.processMessage(userId, roomId, "Осматриваюсь"), "Вокруг тихо.")
 
   assert.deepEqual(memberLookups, [{ userId, roomId }])
-  assert.deepEqual(requests, [[{ messageType: "player_text", text: "Осматриваюсь" }]])
+  assert.deepEqual(requests, [
+    [{ messageType: "player_text", text: "Мирра: Осматриваюсь", characterId: userId }],
+  ])
   assert.deepEqual(log, [`start ${roomId}`, `commit ${roomId}`])
   assert.deepEqual(commits[0]?.data.history, [
-    { messageType: "player_text", text: "Осматриваюсь" },
+    { messageType: "player_text", text: "Осматриваюсь", characterId: userId },
     { messageType: "model_text", text: "Вокруг тихо." },
   ])
 })
