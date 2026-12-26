@@ -531,11 +531,16 @@ export class Master {
     }
   }
 
-  async handleMessage(text: string, characterId: string): Promise<string> {
+  async handleMessage(
+    text: string,
+    characterId: string,
+    assertCanProcess: (userId: string, data: GameData) => void,
+  ): Promise<string> {
     const gameData = await this.store.startAction(this.roomId)
     try {
       if (!gameData.gameState.players.some((character) => character.id === characterId))
         throw new Error(`Character with id ${characterId} not found`)
+      assertCanProcess(characterId, gameData)
 
       const messages: StoryMessage[] = [{ messageType: "player_text", text, characterId }]
       const response = await this.processAction(gameData, messages, toolDefinitions)

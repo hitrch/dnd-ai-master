@@ -32,7 +32,7 @@ for await (const line of rl) {
     console.dir((await store.getRoomById(roomId))?.gameState, { depth: null })
   else if (trimmedLine) {
     try {
-      const response = await master.handleMessage(trimmedLine, characterId)
+      const response = await master.handleMessage(trimmedLine, characterId, () => undefined)
       console.log(response)
     } catch (e) {
       console.error(e instanceof Error ? e.message : String(e))

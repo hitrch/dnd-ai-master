@@ -836,7 +836,7 @@ function loopingModel() {
 
 const say = (text: string): ModelResponse => ({ messageType: "model_text", text })
 const send = (master: Master, text: string, characterId = "p1") =>
-  master.handleMessage(text, characterId)
+  master.handleMessage(text, characterId, () => undefined)
 // A player's message as it is stored in the history
 const player = (text: string, characterId = "p1"): StoryMessage => ({
   messageType: "player_text",
@@ -881,6 +881,26 @@ test("handleMessage: a sender without a character is an error before the model, 
   assert.equal(calls.length, 0)
   assert.equal(log.committed.length, 0)
   assert.equal(log.cancelled, 2)
+})
+
+test("handleMessage: the check gets the sender and the room's data under the lock, a refusal cancels the action", async () => {
+  const { store, log } = fakeStore(state)
+  const { model, calls } = fakeModel([say("ok")])
+  const refusal = new Error("Not your turn")
+  const checks: unknown[] = []
+
+  await assert.rejects(
+    new Master(store, ROOM, model, fixed(0.5)).handleMessage("hi", "p1", (userId, data) => {
+      checks.push([userId, structuredClone(data.gameState), log.started, log.cancelled])
+      throw refusal
+    }),
+    (e) => e === refusal,
+  )
+
+  assert.deepEqual(checks, [["p1", state, 1, 0]])
+  assert.equal(calls.length, 0)
+  assert.equal(log.committed.length, 0)
+  assert.equal(log.cancelled, 1)
 })
 
 test("handleMessage: every author is named in each round, the names are not stored", async () => {

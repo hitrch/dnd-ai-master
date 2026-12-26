@@ -14,6 +14,7 @@ const master = new Master(store, roomId, model, Math.random, maxRounds)
 const answer = await master.handleMessage(
   "Крадусь мимо гоблина-часового к двери башни.",
   "p1", // the only character of the sample state
+  () => undefined, // a single player may always write
 )
 console.log("[answer]", answer)
 console.dir((await store.getRoomById(roomId))?.gameState, { depth: null })

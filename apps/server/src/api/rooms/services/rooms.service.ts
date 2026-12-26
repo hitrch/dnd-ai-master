@@ -257,13 +257,25 @@ export class RoomsService {
   }
 
   async assertAllMembersHaveCharacters(roomId: string, gameData: GameData): Promise<void> {
-    const partialRoomUser = await this.getRoomUsersId(roomId)
+    const partialRoomUsers = await this.getRoomUsersId(roomId)
     const playersId = gameData.gameState.players.map((player) => player.id)
 
-    for (const roomUserId of partialRoomUser) {
+    for (const roomUserId of partialRoomUsers) {
       if (!playersId.includes(roomUserId.userId))
         throw new ConflictException("Not all users created players")
     }
+  }
+
+  assertHasRightToActInCombat(userId: string, gameData: GameData): void {
+    const combat = gameData.gameState.combat
+    // enemy turn so skip
+    if (
+      combat &&
+      !gameData.gameState.players.some((player) => player.id === combat.activeCreatureId)
+    )
+      return
+    if (combat && combat.activeCreatureId !== userId)
+      throw new ConflictException(`It's not your turn`)
   }
 
   private async getRoomUsersId(roomId: string): Promise<Pick<RoomMember, "userId">[]> {

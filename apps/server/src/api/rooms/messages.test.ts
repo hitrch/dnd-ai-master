@@ -42,13 +42,23 @@ const otherRoomId = "22222222-2222-4222-8222-222222222222"
 
 const modelText = (text: string): ModelResponse => ({ messageType: "model_text", text })
 
-function stateWithCharacter() {
-  const state = addCharacterToState(
-    createInitialState(),
-    { maxHp: 12, armorClass: 15, initiativeModifier: 1, skills: {}, money: 0, inventory: [] },
-    { userId, name: "Мирра", appearance: "" },
-  )
-  assert.ok(state)
+const friendId = "9f0e6a8e-1c1b-4d38-9a51-0d6c7d3f2a22"
+const enemyId = "enemy-1"
+
+function stateWithCharacters() {
+  let state = createInitialState()
+  for (const [id, name] of [
+    [userId, "Мирра"],
+    [friendId, "Борис"],
+  ] as const) {
+    const next = addCharacterToState(
+      state,
+      { maxHp: 12, armorClass: 15, initiativeModifier: 1, skills: {}, money: 0, inventory: [] },
+      { userId: id, name, appearance: "" },
+    )
+    assert.ok(next)
+    state = next
+  }
   return state
 }
 
@@ -61,6 +71,8 @@ function createService(
     hasGameStarted?: boolean
     responses?: unknown[]
     startError?: Error
+    // Whose turn it is; no combat by default
+    activeCreatureId?: string
   } = {},
 ) {
   const { hasUser = true, hasRoom = true, isMember = true, hasGameStarted = true } = options
@@ -93,7 +105,14 @@ function createService(
     startAction: async (id: string): Promise<GameData> => {
       if (options.startError) throw options.startError
       log.push(`start ${id}`)
-      return { gameState: stateWithCharacter(), history: [], summary: "", setting: null }
+      const { activeCreatureId } = options
+      const gameState = {
+        ...stateWithCharacters(),
+        combat: activeCreatureId
+          ? { order: [userId, friendId, enemyId], round: 1, activeCreatureId }
+          : null,
+      }
+      return { gameState, history: [], summary: "", setting: null }
     },
     commitAction: async (id: string, data: GameData) => {
       log.push(`commit ${id}`)
@@ -129,6 +148,26 @@ test("MessagesService: a member's text goes to the model, the answer is committe
     { messageType: "player_text", text: "Осматриваюсь", characterId: userId },
     { messageType: "model_text", text: "Вокруг тихо." },
   ])
+})
+
+test("MessagesService: another player's turn is 409, checked under the lock, the model is not called", async () => {
+  const { service, log, requests } = createService({ activeCreatureId: friendId })
+
+  await assert.rejects(service.processMessage(userId, roomId, "Бью"), ConflictException)
+  assert.deepEqual(log, [`start ${roomId}`, `cancel ${roomId}`])
+  assert.deepEqual(requests, [])
+})
+
+test("MessagesService: in combat the active player may write", async () => {
+  const { service } = createService({ activeCreatureId: userId })
+  assert.equal(await service.processMessage(userId, roomId, "Бью"), "Вокруг тихо.")
+})
+
+test("MessagesService: on an enemy's turn anyone may write, otherwise the room would be stuck", async () => {
+  for (const sender of [userId, friendId]) {
+    const { service } = createService({ activeCreatureId: enemyId })
+    assert.equal(await service.processMessage(sender, roomId, "Что там?"), "Вокруг тихо.")
+  }
 })
 
 test("MessagesService: each message works with its own room", async () => {

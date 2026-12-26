@@ -161,7 +161,8 @@ export class RoomsController {
   @ApiForbiddenResponse({ description: "User not in the room" })
   @ApiNotFoundResponse({ description: "Room not found" })
   @ApiConflictResponse({
-    description: "Room already has active action, or the game has not yet started",
+    description:
+      "Room already has active action, or the game has not yet started, or it's not your turn",
   })
   @ApiServiceUnavailableResponse({ description: "Model unavailable, try again later" })
   async processPlayerMessage(
