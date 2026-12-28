@@ -13,6 +13,8 @@ import {
   type RoomCreateBody,
   type RoomResponse,
   type RoomUpdateBody,
+  type RoomDetailsResponse,
+  GameStateSchema,
 } from "@dnd/shared"
 import { DataSource, type Repository } from "typeorm"
 import { UsersService } from "../../users/users.service.js"
@@ -26,6 +28,10 @@ import { processPostgresError } from "../../common/utils/postgres-errors.js"
 import { PostgresGameStore } from "../store/postgres-game-store.js"
 import { RoomBusyError } from "../../../storage/errors.js"
 import type { GameData } from "../../../types.js"
+import { mapGameLog } from "../mappers/game-log.mapper.js"
+import { mapGameView } from "../mappers/game-view.mapper.js"
+import { safeParseData } from "../../../utils.js"
+import { HistorySchema } from "../../../model/types.js"
 
 @Injectable()
 export class RoomsService {
@@ -276,6 +282,40 @@ export class RoomsService {
       return
     if (combat && combat.activeCreatureId !== userId)
       throw new ConflictException(`It's not your turn`)
+  }
+
+  async getRoomDetails(userId: string, roomId: string): Promise<RoomDetailsResponse> {
+    const user = await this.usersService.findUserById(userId)
+    if (!user) throw new UnauthorizedException(INVALID_ACCESS_TOKEN)
+    await this.assertRoomMember(userId, roomId)
+
+    const room = await this.roomRepository.findOne({
+      where: { id: roomId },
+    })
+    if (!room) throw new NotFoundException("Room not found")
+
+    const roomMembers = await this.roomMemberRepository.find({
+      where: { roomId },
+      select: { userId: true },
+      order: { joinedAt: "ASC", userId: "ASC" },
+    })
+    const gameState = safeParseData(room.gameState, GameStateSchema, `(room with id ${roomId})`)
+    const history = safeParseData(room.history, HistorySchema, `(room with id ${roomId})`)
+    return {
+      room: {
+        id: room.id,
+        name: room.name,
+        ownerId: room.ownerId,
+        hasGameStarted: room.hasGameStarted,
+        setting: room.setting,
+        members: roomMembers.map((member) => ({ userId: member.userId })),
+        game: mapGameView(gameState),
+      },
+      log: mapGameLog({
+        summary: room.summary,
+        history,
+      }),
+    }
   }
 
   private async getRoomUsersId(roomId: string): Promise<Pick<RoomMember, "userId">[]> {

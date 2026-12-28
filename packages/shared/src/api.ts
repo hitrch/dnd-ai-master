@@ -1,5 +1,11 @@
 import { z } from "zod"
-import { CharacterAppearanceSchema, CharacterNameSchema } from "./state.js"
+import {
+  CharacterAppearanceSchema,
+  CharacterNameSchema,
+  CharacterSchema,
+  CombatSchema,
+  LocationSchema,
+} from "./state.js"
 
 export const MAX_MEMBERS_PER_ROOM = 4
 
@@ -113,3 +119,61 @@ export const GameStartResponseSchema = z.object({
   text: z.string(),
 })
 export type GameStartResponse = z.infer<typeof GameStartResponseSchema>
+
+export const EnemyHealthSchema = z.enum(["healthy", "wounded", "critical", "defeated"])
+export type EnemyHealth = z.infer<typeof EnemyHealthSchema>
+
+export const EnemyViewSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  health: EnemyHealthSchema,
+})
+export type EnemyView = z.infer<typeof EnemyViewSchema>
+
+export const GameStateViewSchema = z.object({
+  location: LocationSchema,
+  players: z.array(CharacterSchema),
+  enemies: z.array(EnemyViewSchema),
+  combat: CombatSchema.nullable(),
+})
+export type GameStateView = z.infer<typeof GameStateViewSchema>
+
+export const GameLogMessageSchema = z.discriminatedUnion("messageType", [
+  z.object({
+    messageType: z.literal("model_text"),
+    text: z.string(),
+  }),
+  z.object({
+    messageType: z.literal("player_text"),
+    characterId: z.string(),
+    text: z.string(),
+  }),
+])
+export type GameLogMessage = z.infer<typeof GameLogMessageSchema>
+
+export const GameLogSchema = z.object({
+  summary: z.string(),
+  messages: z.array(GameLogMessageSchema),
+})
+export type GameLog = z.infer<typeof GameLogSchema>
+
+export const RoomViewSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  ownerId: z.uuid(),
+  hasGameStarted: z.boolean(),
+  setting: z.string().nullable(),
+  members: z.array(
+    z.object({
+      userId: z.uuid(),
+    }),
+  ),
+  game: GameStateViewSchema,
+})
+export type RoomView = z.infer<typeof RoomViewSchema>
+
+export const RoomDetailsResponseSchema = z.object({
+  room: RoomViewSchema,
+  log: GameLogSchema,
+})
+export type RoomDetailsResponse = z.infer<typeof RoomDetailsResponseSchema>

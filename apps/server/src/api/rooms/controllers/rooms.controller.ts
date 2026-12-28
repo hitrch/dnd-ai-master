@@ -34,6 +34,8 @@ import {
   GameStartBodySchema,
   type GameStartResponse,
   GameStartResponseSchema,
+  type RoomDetailsResponse,
+  RoomDetailsResponseSchema,
 } from "@dnd/shared"
 import { CurrentUser } from "../../auth/guard/decorators/current-user.decorator.js"
 import {
@@ -220,5 +222,22 @@ export class RoomsController {
   ): Promise<GameStartResponse> {
     const result = await this.messagesService.startGame(userId, roomId, body)
     return { text: result }
+  }
+
+  @Get(":id")
+  @ApiParam({ name: "id", schema: zodToOpenApiSchema(UuidSchema) })
+  @ApiOkResponse({
+    schema: zodToOpenApiSchema(RoomDetailsResponseSchema),
+    description: "Room state",
+  })
+  @ApiBadRequestResponse({ description: "Invalid id" })
+  @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
+  @ApiForbiddenResponse({ description: "User is not in the room" })
+  @ApiNotFoundResponse({ description: "Room not found" })
+  async getRoom(
+    @CurrentUser() userId: string,
+    @Param("id", UuidPipe) roomId: string,
+  ): Promise<RoomDetailsResponse> {
+    return this.roomsService.getRoomDetails(userId, roomId)
   }
 }

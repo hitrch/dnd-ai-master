@@ -22,6 +22,6 @@ export function safeParseData<TSchema extends z.ZodType>(
   const safeParseResult = schema.safeParse(data)
   if (safeParseResult.success) return safeParseResult.data
   throw new Error(
-    `Validation failed ${additionalInfoOnError}: ${z.prettifyError(safeParseResult.error)}`,
+    `Validation failed ${additionalInfoOnError ?? ""}: ${z.prettifyError(safeParseResult.error)}`,
   )
 }

@@ -1,4 +1,4 @@
-import { getItemsIdsFromState } from "@dnd/shared"
+import { type EnemyHealth, getItemsIdsFromState } from "@dnd/shared"
 import type {
   GameState,
   RollCheckArgs,
@@ -85,6 +85,17 @@ type EndCombatIfOverResult = {
 }
 
 type RollDiceResult = { rolls: number[]; amount: number }
+
+const CRITICAL_BORDERLINE = 25
+const WOUNDED_BORDERLINE = 75
+
+export function translateEnemyHpToState(hp: number, maxHp: number): EnemyHealth {
+  const percentage = (hp / maxHp) * 100
+  if (percentage === 0) return "defeated"
+  if (percentage <= CRITICAL_BORDERLINE) return "critical"
+  if (percentage <= WOUNDED_BORDERLINE) return "wounded"
+  return "healthy"
+}
 
 export function rollD(rng: Rng, sides: number): number {
   return Math.floor(rng() * sides) + 1
