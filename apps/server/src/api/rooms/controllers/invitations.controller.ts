@@ -16,12 +16,12 @@ import {
   RoomResponseSchema,
 } from "@dnd/shared"
 import { CurrentUser } from "../../auth/guard/decorators/current-user.decorator.js"
-import { RoomsService } from "../services/rooms.service.js"
 import { UuidPipe, UuidSchema } from "../../common/pipes/uuid.pipe.js"
+import { InvitationsService } from "../services/invitations.service.js"
 
 @Controller("invitations")
 export class InvitationsController {
-  constructor(private readonly roomsService: RoomsService) {}
+  constructor(private readonly invitationsService: InvitationsService) {}
 
   @Get()
   @ApiOkResponse({
@@ -30,7 +30,7 @@ export class InvitationsController {
   })
   @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
   async getInvitations(@CurrentUser() userId: string): Promise<InvitationResponseItem[]> {
-    return this.roomsService.getInvitationsForUserId(userId)
+    return this.invitationsService.getInvitationsForUserId(userId)
   }
 
   @Post(":id/accept")
@@ -51,7 +51,7 @@ export class InvitationsController {
     @CurrentUser() userId: string,
     @Param("id", UuidPipe) invitationId: string,
   ): Promise<RoomResponse> {
-    return this.roomsService.acceptInvitation(userId, invitationId)
+    return this.invitationsService.acceptInvitation(userId, invitationId)
   }
 
   @Delete(":id")
@@ -65,6 +65,6 @@ export class InvitationsController {
     @CurrentUser() userId: string,
     @Param("id", UuidPipe) invitationId: string,
   ): Promise<void> {
-    await this.roomsService.declineInvitation(userId, invitationId)
+    await this.invitationsService.declineInvitation(userId, invitationId)
   }
 }

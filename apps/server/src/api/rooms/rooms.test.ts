@@ -52,6 +52,7 @@ import { RoomMember } from "./entities/room-member.entity.js"
 import { Invitation } from "./entities/invitation.entity.js"
 import { RoomsService } from "./services/rooms.service.js"
 import type { CharactersService } from "./services/characters.service.js"
+import { InvitationsService } from "./services/invitations.service.js"
 import type { MessagesService } from "./services/messages.service.js"
 import { RoomsController } from "./controllers/rooms.controller.js"
 import { InvitationsController } from "./controllers/invitations.controller.js"
@@ -138,10 +139,8 @@ function createService(options: { user?: User | null; failMember?: boolean } = {
     service: new RoomsService(
       dataSource,
       usersService,
-      {} as PostgresGameStore,
       {} as Repository<RoomMember>,
       {} as Repository<Room>,
-      {} as Repository<Invitation>,
     ),
     rooms,
     members,
@@ -314,6 +313,7 @@ test("RoomsController.createRoom: passes the current user and the body, returns 
     service,
     {} as MessagesService,
     {} as CharactersService,
+    {} as InvitationsService,
   ).createRoom({ name: "Таверна" }, ownerId)
 
   assert.deepEqual(received, [[ownerId, { name: "Таверна" }]])
@@ -368,14 +368,7 @@ function listService(options: { user?: User | null; rows?: RoomMember[] } = {}) 
     findUserById: async () => (options.user === undefined ? owner : options.user),
   } as unknown as UsersService
   return {
-    service: new RoomsService(
-      {} as DataSource,
-      usersService,
-      {} as PostgresGameStore,
-      repository,
-      {} as Repository<Room>,
-      {} as Repository<Invitation>,
-    ),
+    service: new RoomsService({} as DataSource, usersService, repository, {} as Repository<Room>),
     finds,
   }
 }
@@ -463,6 +456,7 @@ test("RoomsController.getRoomsForUserId: passes the current user, returns the se
       service,
       {} as MessagesService,
       {} as CharactersService,
+      {} as InvitationsService,
     ).getRoomsForUserId(ownerId),
     [],
   )
@@ -525,10 +519,8 @@ function renameService(options: { user?: User | null; room?: Room | null } = {})
     service: new RoomsService(
       {} as DataSource,
       usersService,
-      {} as PostgresGameStore,
       {} as Repository<RoomMember>,
       roomRepository,
-      {} as Repository<Invitation>,
     ),
     finds,
     updates,
@@ -669,6 +661,7 @@ test("RoomsController.updateRoom: passes current user, room id and body to the s
     service,
     {} as MessagesService,
     {} as CharactersService,
+    {} as InvitationsService,
   ).updateRoom(ownerId, roomId, { name: "Пещера" })
 
   assert.deepEqual(received, [[ownerId, roomId, { name: "Пещера" }]])
@@ -763,10 +756,12 @@ test("RoomsController.deleteRoomById: waits for the service, so its errors reach
   } as unknown as RoomsService
 
   await assert.rejects(
-    new RoomsController(service, {} as MessagesService, {} as CharactersService).deleteRoomById(
-      ownerId,
-      roomId,
-    ),
+    new RoomsController(
+      service,
+      {} as MessagesService,
+      {} as CharactersService,
+      {} as InvitationsService,
+    ).deleteRoomById(ownerId, roomId),
     NotFoundException,
   )
   assert.deepEqual(received, [[ownerId, roomId]])
@@ -854,12 +849,13 @@ function inviteService(
   } as unknown as Repository<Invitation>
 
   return {
-    service: new RoomsService(
+    // The real RoomsService: the "room exists and I own it" rule lives there
+    service: new InvitationsService(
       {} as DataSource,
       usersService,
+      new RoomsService({} as DataSource, usersService, roomMemberRepository, roomRepository),
       {} as PostgresGameStore,
       roomMemberRepository,
-      roomRepository,
       invitationRepository,
     ),
     lookups,
@@ -896,7 +892,7 @@ test("InvitationResponseSchema: createdAt is an ISO string, not a Date", () => {
   )
 })
 
-test("RoomsService.inviteToRoom: the owner invites; exactly room and user are saved; the response is what the client gets", async () => {
+test("InvitationsService.inviteToRoom: the owner invites; exactly room and user are saved; the response is what the client gets", async () => {
   const { service, saves } = inviteService()
 
   const result = await service.inviteToRoom(ownerId, roomId, guestId)
@@ -912,7 +908,7 @@ test("RoomsService.inviteToRoom: the owner invites; exactly room and user are sa
   assert.deepEqual(JSON.parse(JSON.stringify(result)), result, "survives JSON unchanged")
 })
 
-test("RoomsService.inviteToRoom: reads the room without the game state, but with hasGameStarted", async () => {
+test("InvitationsService.inviteToRoom: reads the room without the game state, but with hasGameStarted", async () => {
   const { service, finds } = inviteService()
 
   await service.inviteToRoom(ownerId, roomId, guestId)
@@ -925,7 +921,7 @@ test("RoomsService.inviteToRoom: reads the room without the game state, but with
   assert.equal(select.gameState, undefined, "game state must not be read")
 })
 
-test("RoomsService.inviteToRoom: membership is checked for this room and the invited user", async () => {
+test("InvitationsService.inviteToRoom: membership is checked for this room and the invited user", async () => {
   const { service, memberChecks } = inviteService()
 
   await service.inviteToRoom(ownerId, roomId, guestId)
@@ -934,7 +930,7 @@ test("RoomsService.inviteToRoom: membership is checked for this room and the inv
   assert.deepEqual(memberChecks[0]?.where, { roomId, userId: guestId })
 })
 
-test("RoomsService.inviteToRoom: user from the token no longer exists -> 401 before anything is read", async () => {
+test("InvitationsService.inviteToRoom: user from the token no longer exists -> 401 before anything is read", async () => {
   const { service, lookups, finds, saves } = inviteService({ user: null })
 
   await assert.rejects(service.inviteToRoom(ownerId, roomId, guestId), (error: unknown) => {
@@ -947,7 +943,7 @@ test("RoomsService.inviteToRoom: user from the token no longer exists -> 401 bef
   assert.deepEqual(saves, [])
 })
 
-test("RoomsService.inviteToRoom: unknown room -> 404, nothing saved", async () => {
+test("InvitationsService.inviteToRoom: unknown room -> 404, nothing saved", async () => {
   const { service, saves } = inviteService({ room: null })
 
   await assert.rejects(service.inviteToRoom(ownerId, roomId, guestId), (error: unknown) => {
@@ -958,7 +954,7 @@ test("RoomsService.inviteToRoom: unknown room -> 404, nothing saved", async () =
   assert.deepEqual(saves, [])
 })
 
-test("RoomsService.inviteToRoom: not the owner -> 403 before the invited user or the game status is revealed", async () => {
+test("InvitationsService.inviteToRoom: not the owner -> 403 before the invited user or the game status is revealed", async () => {
   const { service, lookups, memberChecks, saves } = inviteService({
     room: { id: roomId, ownerId, createdAt, hasGameStarted: true },
   })
@@ -973,7 +969,7 @@ test("RoomsService.inviteToRoom: not the owner -> 403 before the invited user or
   assert.deepEqual(saves, [])
 })
 
-test("RoomsService.inviteToRoom: the game has started -> 409, nothing saved", async () => {
+test("InvitationsService.inviteToRoom: the game has started -> 409, nothing saved", async () => {
   const { service, lookups, saves } = inviteService({
     room: { id: roomId, ownerId, createdAt, hasGameStarted: true },
   })
@@ -990,7 +986,7 @@ test("RoomsService.inviteToRoom: the game has started -> 409, nothing saved", as
   assert.deepEqual(saves, [])
 })
 
-test("RoomsService.inviteToRoom: invited user does not exist (or is deleted) -> 404, nothing saved", async () => {
+test("InvitationsService.inviteToRoom: invited user does not exist (or is deleted) -> 404, nothing saved", async () => {
   const { service, memberChecks, saves } = inviteService({ target: null })
 
   await assert.rejects(service.inviteToRoom(ownerId, roomId, guestId), (error: unknown) => {
@@ -1002,7 +998,7 @@ test("RoomsService.inviteToRoom: invited user does not exist (or is deleted) -> 
   assert.deepEqual(saves, [])
 })
 
-test("RoomsService.inviteToRoom: invited user is already a member -> 409, nothing saved", async () => {
+test("InvitationsService.inviteToRoom: invited user is already a member -> 409, nothing saved", async () => {
   const { service, saves } = inviteService({ isMember: true })
 
   await assert.rejects(service.inviteToRoom(ownerId, roomId, guestId), (error: unknown) => {
@@ -1013,7 +1009,7 @@ test("RoomsService.inviteToRoom: invited user is already a member -> 409, nothin
   assert.deepEqual(saves, [])
 })
 
-test("RoomsService.inviteToRoom: a pending invitation already exists (23505) -> 409, nothing logged", async (t) => {
+test("InvitationsService.inviteToRoom: a pending invitation already exists (23505) -> 409, nothing logged", async (t) => {
   const loggerError = mockLoggerError(t)
   const { service } = inviteService({ saveError: invitationInsertFailed("23505") })
 
@@ -1026,7 +1022,7 @@ test("RoomsService.inviteToRoom: a pending invitation already exists (23505) -> 
   assert.equal(loggerError.mock.callCount(), 0)
 })
 
-test("RoomsService.inviteToRoom: other database error -> 500 with a log line naming the code", async (t) => {
+test("InvitationsService.inviteToRoom: other database error -> 500 with a log line naming the code", async (t) => {
   const loggerError = mockLoggerError(t)
   const { service } = inviteService({ saveError: invitationInsertFailed("23503") })
 
@@ -1042,7 +1038,7 @@ test("RoomsService.inviteToRoom: other database error -> 500 with a log line nam
   assert.ok(inspect(loggerError.mock.calls[0]!.arguments).includes("23503"))
 })
 
-test("RoomsService.inviteToRoom: non-database error is rethrown as is", async (t) => {
+test("InvitationsService.inviteToRoom: non-database error is rethrown as is", async (t) => {
   mockLoggerError(t)
   const original = new Error("connection terminated unexpectedly")
   const { service } = inviteService({ saveError: original })
@@ -1104,12 +1100,13 @@ test("RoomsController.inviteToRoom: passes current user, room id and invited use
       received.push(args)
       return response
     },
-  } as unknown as RoomsService
+  } as unknown as InvitationsService
 
   const result = await new RoomsController(
-    service,
+    {} as RoomsService,
     {} as MessagesService,
     {} as CharactersService,
+    service,
   ).inviteToRoom(ownerId, roomId, {
     userId: guestId,
   })
@@ -1162,12 +1159,12 @@ function invitationListService(options: { user?: User | null; rows?: Invitation[
     },
   } as unknown as UsersService
   return {
-    service: new RoomsService(
+    service: new InvitationsService(
       {} as DataSource,
       usersService,
+      {} as RoomsService,
       {} as PostgresGameStore,
       {} as Repository<RoomMember>,
-      {} as Repository<Room>,
       repository,
     ),
     finds,
@@ -1175,7 +1172,7 @@ function invitationListService(options: { user?: User | null; rows?: Invitation[
   }
 }
 
-test("RoomsService.getInvitationsForUserId: exactly id, room { id, name }, createdAt as ISO, in the database order", async () => {
+test("InvitationsService.getInvitationsForUserId: exactly id, room { id, name }, createdAt as ISO, in the database order", async () => {
   const { service } = invitationListService({
     rows: [
       invitationRow(
@@ -1205,7 +1202,7 @@ test("RoomsService.getInvitationsForUserId: exactly id, room { id, name }, creat
   assert.deepEqual(JSON.parse(JSON.stringify(result)), result, "survives JSON unchanged")
 })
 
-test("RoomsService.getInvitationsForUserId: nothing beyond the listed fields leaks (game state, setting, owner, user id)", async () => {
+test("InvitationsService.getInvitationsForUserId: nothing beyond the listed fields leaks (game state, setting, owner, user id)", async () => {
   const { service } = invitationListService({
     rows: [
       invitationRow(invitationId, { id: roomId, name: "Таверна" }, "2026-12-11T09:00:00.000Z"),
@@ -1220,7 +1217,7 @@ test("RoomsService.getInvitationsForUserId: nothing beyond the listed fields lea
   assert.ok(!json.includes(guestId), "the user id is not repeated")
 })
 
-test("RoomsService.getInvitationsForUserId: one query for the token's user, joins the room, newest invitation first, id breaks ties", async () => {
+test("InvitationsService.getInvitationsForUserId: one query for the token's user, joins the room, newest invitation first, id breaks ties", async () => {
   const { service, finds, lookups } = invitationListService()
 
   await service.getInvitationsForUserId(guestId)
@@ -1238,7 +1235,7 @@ test("RoomsService.getInvitationsForUserId: one query for the token's user, join
   )
 })
 
-test("RoomsService.getInvitationsForUserId: selects only id and name of the room, never its game state", async () => {
+test("InvitationsService.getInvitationsForUserId: selects only id and name of the room, never its game state", async () => {
   const { service, finds } = invitationListService()
 
   await service.getInvitationsForUserId(guestId)
@@ -1250,13 +1247,13 @@ test("RoomsService.getInvitationsForUserId: selects only id and name of the room
   assert.equal(select.createdAt, true)
 })
 
-test("RoomsService.getInvitationsForUserId: no invitations -> empty list, not an error", async () => {
+test("InvitationsService.getInvitationsForUserId: no invitations -> empty list, not an error", async () => {
   const { service } = invitationListService({ rows: [] })
 
   assert.deepEqual(await service.getInvitationsForUserId(guestId), [])
 })
 
-test("RoomsService.getInvitationsForUserId: user no longer exists -> 401 before the invitation query", async () => {
+test("InvitationsService.getInvitationsForUserId: user no longer exists -> 401 before the invitation query", async () => {
   const { service, finds } = invitationListService({ user: null })
 
   await assert.rejects(service.getInvitationsForUserId(guestId), (error: unknown) => {
@@ -1311,7 +1308,7 @@ test("InvitationsController.getInvitations: passes the current user, returns the
       received.push(args)
       return response
     },
-  } as unknown as RoomsService
+  } as unknown as InvitationsService
 
   const result = await new InvitationsController(service).getInvitations(guestId)
 
@@ -1434,12 +1431,12 @@ function acceptService(
   } as unknown as Repository<Invitation>
 
   return {
-    service: new RoomsService(
+    service: new InvitationsService(
       dataSource,
       usersService,
+      {} as RoomsService,
       store,
       {} as Repository<RoomMember>,
-      {} as Repository<Room>,
       invitationRepository,
     ),
     store,
@@ -1468,7 +1465,7 @@ test("MAX_MEMBERS_PER_ROOM: four members per room", () => {
   assert.equal(MAX_MEMBERS_PER_ROOM, 4)
 })
 
-test("RoomsService.acceptInvitation: one transaction, order find -> lock room -> delete -> count -> insert", async () => {
+test("InvitationsService.acceptInvitation: one transaction, order find -> lock room -> delete -> count -> insert", async () => {
   const { service, ops, managers, events } = acceptService()
 
   await service.acceptInvitation(guestId, invitationId)
@@ -1497,7 +1494,7 @@ async function assertRoomIsFree(store: PostgresGameStore) {
   await store.cancelAction(roomId)
 }
 
-test("RoomsService.acceptInvitation: a busy room -> 409, nothing written, the running action keeps its lock", async () => {
+test("InvitationsService.acceptInvitation: a busy room -> 409, nothing written, the running action keeps its lock", async () => {
   const { service, store, managers, invitations, getMembers } = acceptService()
   await store.startAction(roomId)
 
@@ -1510,7 +1507,7 @@ test("RoomsService.acceptInvitation: a busy room -> 409, nothing written, the ru
   await store.cancelAction(roomId)
 })
 
-test("RoomsService.acceptInvitation: the game has started -> 409, the invitation stays", async () => {
+test("InvitationsService.acceptInvitation: the game has started -> 409, the invitation stays", async () => {
   const { service, store, events, invitations, getMembers } = acceptService({
     room: { id: roomId, name: "Таверна", createdAt, hasGameStarted: true },
   })
@@ -1525,7 +1522,7 @@ test("RoomsService.acceptInvitation: the game has started -> 409, the invitation
   await assertRoomIsFree(store)
 })
 
-test("RoomsService.acceptInvitation: the room is held until the transaction commits, then released", async () => {
+test("InvitationsService.acceptInvitation: the room is held until the transaction commits, then released", async () => {
   let checked = false
   const { service, store, events } = acceptService({
     beforeCommit: async (heldStore) => {
@@ -1541,7 +1538,7 @@ test("RoomsService.acceptInvitation: the room is held until the transaction comm
   await assertRoomIsFree(store)
 })
 
-test("RoomsService.acceptInvitation: every failure after the lock releases the room", async () => {
+test("InvitationsService.acceptInvitation: every failure after the lock releases the room", async () => {
   const cases = [
     { room: null },
     { deleteAffected: 0 },
@@ -1555,7 +1552,7 @@ test("RoomsService.acceptInvitation: every failure after the lock releases the r
   }
 })
 
-test("RoomsService.acceptInvitation: the invitation is looked up by its id and the token's user", async () => {
+test("InvitationsService.acceptInvitation: the invitation is looked up by its id and the token's user", async () => {
   const { service, ops, lookups } = acceptService()
 
   await service.acceptInvitation(guestId, invitationId)
@@ -1565,7 +1562,7 @@ test("RoomsService.acceptInvitation: the invitation is looked up by its id and t
   assert.deepEqual(find.where, { id: invitationId, userId: guestId })
 })
 
-test("RoomsService.acceptInvitation: the room row is locked for update, the game state is not read", async () => {
+test("InvitationsService.acceptInvitation: the room row is locked for update, the game state is not read", async () => {
   const { service, ops } = acceptService()
 
   await service.acceptInvitation(guestId, invitationId)
@@ -1576,7 +1573,7 @@ test("RoomsService.acceptInvitation: the room row is locked for update, the game
   assert.deepEqual(find.select, { id: true, name: true, createdAt: true, hasGameStarted: true })
 })
 
-test("RoomsService.acceptInvitation: deletes this invitation, counts members of its room, inserts the user", async () => {
+test("InvitationsService.acceptInvitation: deletes this invitation, counts members of its room, inserts the user", async () => {
   const { service, ops, invitations, getMembers } = acceptService({ members: 2 })
 
   await service.acceptInvitation(guestId, invitationId)
@@ -1588,7 +1585,7 @@ test("RoomsService.acceptInvitation: deletes this invitation, counts members of 
   assert.equal(getMembers(), 3)
 })
 
-test("RoomsService.acceptInvitation: returns exactly id, name, createdAt of the room as the client receives them", async () => {
+test("InvitationsService.acceptInvitation: returns exactly id, name, createdAt of the room as the client receives them", async () => {
   const { service } = acceptService()
 
   const result = await service.acceptInvitation(guestId, invitationId)
@@ -1598,7 +1595,7 @@ test("RoomsService.acceptInvitation: returns exactly id, name, createdAt of the 
   assert.ok(!JSON.stringify(result).includes("must not leak"), "game state must not leak")
 })
 
-test("RoomsService.acceptInvitation: someone else's or unknown invitation -> 404, nothing locked or written", async () => {
+test("InvitationsService.acceptInvitation: someone else's or unknown invitation -> 404, nothing locked or written", async () => {
   const { service, ops, events, invitations } = acceptService({
     invitations: [{ id: invitationId, roomId, userId: strangerId }],
   })
@@ -1615,7 +1612,7 @@ test("RoomsService.acceptInvitation: someone else's or unknown invitation -> 404
   assert.equal(invitations.length, 1, "the other user's invitation stays")
 })
 
-test("RoomsService.acceptInvitation: the room is gone -> 404 before delete and insert", async () => {
+test("InvitationsService.acceptInvitation: the room is gone -> 404 before delete and insert", async () => {
   const { service, ops } = acceptService({ room: null })
 
   await assert.rejects(service.acceptInvitation(guestId, invitationId), (error: unknown) => {
@@ -1629,7 +1626,7 @@ test("RoomsService.acceptInvitation: the room is gone -> 404 before delete and i
 })
 
 for (const affected of [0, undefined]) {
-  test(`RoomsService.acceptInvitation: delete affected ${String(affected)} (already accepted elsewhere) -> 409, no insert`, async () => {
+  test(`InvitationsService.acceptInvitation: delete affected ${String(affected)} (already accepted elsewhere) -> 409, no insert`, async () => {
     const { service, ops, events } = acceptService({ deleteAffected: affected })
 
     await assert.rejects(
@@ -1641,7 +1638,7 @@ for (const affected of [0, undefined]) {
   })
 }
 
-test("RoomsService.acceptInvitation: room full -> 409, no insert, the invitation comes back with the rollback", async () => {
+test("InvitationsService.acceptInvitation: room full -> 409, no insert, the invitation comes back with the rollback", async () => {
   const { service, ops, events, invitations, getMembers } = acceptService({
     members: MAX_MEMBERS_PER_ROOM,
   })
@@ -1660,7 +1657,7 @@ test("RoomsService.acceptInvitation: room full -> 409, no insert, the invitation
   assert.equal(getMembers(), MAX_MEMBERS_PER_ROOM)
 })
 
-test("RoomsService.acceptInvitation: one free place left -> accepted", async () => {
+test("InvitationsService.acceptInvitation: one free place left -> accepted", async () => {
   const { service, getMembers } = acceptService({ members: MAX_MEMBERS_PER_ROOM - 1 })
 
   await service.acceptInvitation(guestId, invitationId)
@@ -1668,7 +1665,7 @@ test("RoomsService.acceptInvitation: one free place left -> accepted", async () 
   assert.equal(getMembers(), MAX_MEMBERS_PER_ROOM)
 })
 
-test("RoomsService.acceptInvitation: insert failing -> error propagates, the invitation comes back", async () => {
+test("InvitationsService.acceptInvitation: insert failing -> error propagates, the invitation comes back", async () => {
   const { service, events, invitations } = acceptService({
     insertError: new Error("connection lost"),
   })
@@ -1678,7 +1675,7 @@ test("RoomsService.acceptInvitation: insert failing -> error propagates, the inv
   assert.equal(invitations.length, 1)
 })
 
-test("RoomsService.acceptInvitation: user no longer exists -> 401 before any transaction", async () => {
+test("InvitationsService.acceptInvitation: user no longer exists -> 401 before any transaction", async () => {
   const { service, managers } = acceptService({ user: null })
 
   await assert.rejects(service.acceptInvitation(guestId, invitationId), (error: unknown) => {
@@ -1733,7 +1730,7 @@ test("InvitationsController.acceptInvitation: passes current user and invitation
       received.push(args)
       return response
     },
-  } as unknown as RoomsService
+  } as unknown as InvitationsService
 
   const result = await new InvitationsController(service).acceptInvitation(guestId, invitationId)
 
@@ -1776,12 +1773,12 @@ function declineService(
   } as unknown as UsersService
   return {
     // No DataSource: declining is a single statement, no transaction.
-    service: new RoomsService(
+    service: new InvitationsService(
       {} as DataSource,
       usersService,
+      {} as RoomsService,
       {} as PostgresGameStore,
       {} as Repository<RoomMember>,
-      {} as Repository<Room>,
       repository,
     ),
     invitations,
@@ -1790,7 +1787,7 @@ function declineService(
   }
 }
 
-test("RoomsService.declineInvitation: one DELETE by invitation id and the token's user, nothing returned", async () => {
+test("InvitationsService.declineInvitation: one DELETE by invitation id and the token's user, nothing returned", async () => {
   const { service, deletes, invitations, lookups } = declineService()
 
   const result = await service.declineInvitation(guestId, invitationId)
@@ -1801,7 +1798,7 @@ test("RoomsService.declineInvitation: one DELETE by invitation id and the token'
   assert.deepEqual(invitations, [])
 })
 
-test("RoomsService.declineInvitation: someone else's invitation -> 404 and it stays", async () => {
+test("InvitationsService.declineInvitation: someone else's invitation -> 404 and it stays", async () => {
   const { service, invitations } = declineService({
     invitations: [{ id: invitationId, roomId, userId: strangerId }],
   })
@@ -1813,7 +1810,7 @@ test("RoomsService.declineInvitation: someone else's invitation -> 404 and it st
   assert.equal(invitations.length, 1)
 })
 
-test("RoomsService.declineInvitation: declining twice -> second is 404", async () => {
+test("InvitationsService.declineInvitation: declining twice -> second is 404", async () => {
   const { service } = declineService()
 
   await service.declineInvitation(guestId, invitationId)
@@ -1824,7 +1821,7 @@ test("RoomsService.declineInvitation: declining twice -> second is 404", async (
 })
 
 for (const affected of [0, undefined]) {
-  test(`RoomsService.declineInvitation: delete affected ${String(affected)} -> 404`, async () => {
+  test(`InvitationsService.declineInvitation: delete affected ${String(affected)} -> 404`, async () => {
     const { service } = declineService({ affected })
 
     await assert.rejects(
@@ -1834,7 +1831,7 @@ for (const affected of [0, undefined]) {
   })
 }
 
-test("RoomsService.declineInvitation: user no longer exists -> 401 before the delete", async () => {
+test("InvitationsService.declineInvitation: user no longer exists -> 401 before the delete", async () => {
   const { service, deletes } = declineService({ user: null })
 
   await assert.rejects(service.declineInvitation(guestId, invitationId), (error: unknown) => {
@@ -1884,7 +1881,7 @@ test("InvitationsController.declineInvitation: waits for the service, so its err
       received.push(args)
       throw new NotFoundException("Invitation not found")
     },
-  } as unknown as RoomsService
+  } as unknown as InvitationsService
 
   await assert.rejects(
     new InvitationsController(service).declineInvitation(guestId, invitationId),

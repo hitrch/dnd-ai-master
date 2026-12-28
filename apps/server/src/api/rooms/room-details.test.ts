@@ -15,13 +15,12 @@ import { IS_PUBLIC_KEY } from "../auth/guard/decorators/public.decorator.js"
 import { UuidPipe } from "../common/pipes/uuid.pipe.js"
 import type { UsersService } from "../users/users.service.js"
 import { RoomsController } from "./controllers/rooms.controller.js"
-import type { Invitation } from "./entities/invitation.entity.js"
 import type { RoomMember } from "./entities/room-member.entity.js"
 import type { Room } from "./entities/room.entity.js"
 import type { CharactersService } from "./services/characters.service.js"
+import type { InvitationsService } from "./services/invitations.service.js"
 import type { MessagesService } from "./services/messages.service.js"
 import { RoomsService } from "./services/rooms.service.js"
-import type { PostgresGameStore } from "./store/postgres-game-store.js"
 
 const ownerId = "8f0e6a8e-1c1b-4d38-9a51-0d6c7d3f2a11"
 const friendId = "9f0e6a8e-1c1b-4d38-9a51-0d6c7d3f2a22"
@@ -69,7 +68,6 @@ function createRoom(): Record<string, unknown> {
   }
 }
 
-// The store is an empty object: any use of the action lock would fail the test
 function createService(
   options: {
     hasUser?: boolean
@@ -86,7 +84,6 @@ function createService(
     {
       findUserById: async () => (hasUser ? { id: ownerId } : null),
     } as unknown as UsersService,
-    {} as PostgresGameStore,
     {
       exists: async () => isMember,
       find: async (findOptions: (typeof memberReads)[number]) => {
@@ -101,7 +98,6 @@ function createService(
         return hasRoom ? room : null
       },
     } as unknown as Repository<Room>,
-    {} as Repository<Invitation>,
   )
   return { service, roomReads, memberReads }
 }
@@ -249,6 +245,7 @@ test("RoomsController.getRoom: passes the current user and the room id, returns 
     service,
     {} as MessagesService,
     {} as CharactersService,
+    {} as InvitationsService,
   ).getRoom(ownerId, roomId)
 
   assert.deepEqual(received, [[ownerId, roomId]])

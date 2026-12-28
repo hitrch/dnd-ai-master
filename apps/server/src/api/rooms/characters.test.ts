@@ -26,10 +26,10 @@ import { UuidPipe } from "../common/pipes/uuid.pipe.js"
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js"
 import type { UsersService } from "../users/users.service.js"
 import { RoomsController } from "./controllers/rooms.controller.js"
-import type { Invitation } from "./entities/invitation.entity.js"
 import type { RoomMember } from "./entities/room-member.entity.js"
 import type { Room } from "./entities/room.entity.js"
 import { CharactersService } from "./services/characters.service.js"
+import type { InvitationsService } from "./services/invitations.service.js"
 import type { MessagesService } from "./services/messages.service.js"
 import { RoomsService } from "./services/rooms.service.js"
 import { PostgresGameStore } from "./store/postgres-game-store.js"
@@ -90,10 +90,8 @@ function createService(
   const roomsService = new RoomsService(
     {} as DataSource,
     usersService,
-    store,
     { exists: async () => isMember } as unknown as Repository<RoomMember>,
     roomRepository,
-    {} as Repository<Invitation>,
   )
   const template = {
     id: templateId,
@@ -263,7 +261,12 @@ test("RoomsController.createCharacter: passes user, room and body, returns the s
       return character
     },
   } as unknown as CharactersService
-  const controller = new RoomsController({} as RoomsService, {} as MessagesService, characters)
+  const controller = new RoomsController(
+    {} as RoomsService,
+    {} as MessagesService,
+    characters,
+    {} as InvitationsService,
+  )
 
   assert.equal(await controller.createCharacter(userId, roomId, body), character)
   assert.deepEqual(received, [[userId, roomId, body]])

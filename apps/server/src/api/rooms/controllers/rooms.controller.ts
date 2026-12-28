@@ -56,6 +56,7 @@ import { RoomsService } from "../services/rooms.service.js"
 import { UuidPipe, UuidSchema } from "../../common/pipes/uuid.pipe.js"
 import { MessagesService } from "../services/messages.service.js"
 import { CharactersService } from "../services/characters.service.js"
+import { InvitationsService } from "../services/invitations.service.js"
 
 @Controller("rooms")
 export class RoomsController {
@@ -63,6 +64,7 @@ export class RoomsController {
     private readonly roomsService: RoomsService,
     private readonly messagesService: MessagesService,
     private readonly charactersService: CharactersService,
+    private readonly invitationsService: InvitationsService,
   ) {}
 
   @Post()
@@ -146,7 +148,7 @@ export class RoomsController {
     @Param("id", UuidPipe) roomId: string,
     @Body(new ZodValidationPipe(InvitationCreateBodySchema)) body: InvitationCreateBody,
   ): Promise<InvitationCreateResponse> {
-    return this.roomsService.inviteToRoom(userId, roomId, body.userId)
+    return this.invitationsService.inviteToRoom(userId, roomId, body.userId)
   }
 
   // temporary api till websockets added

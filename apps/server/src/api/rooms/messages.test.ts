@@ -28,10 +28,10 @@ import { UuidPipe } from "../common/pipes/uuid.pipe.js"
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js"
 import type { UsersService } from "../users/users.service.js"
 import { RoomsController } from "./controllers/rooms.controller.js"
-import type { Invitation } from "./entities/invitation.entity.js"
 import type { RoomMember } from "./entities/room-member.entity.js"
 import type { Room } from "./entities/room.entity.js"
 import type { CharactersService } from "./services/characters.service.js"
+import type { InvitationsService } from "./services/invitations.service.js"
 import { MessagesService } from "./services/messages.service.js"
 import { RoomsService } from "./services/rooms.service.js"
 import type { PostgresGameStore } from "./store/postgres-game-store.js"
@@ -88,7 +88,6 @@ function createService(
   const roomsService = new RoomsService(
     {} as DataSource,
     usersService,
-    {} as PostgresGameStore,
     {
       exists: async ({ where }: { where: unknown }) => {
         memberLookups.push(where)
@@ -99,7 +98,6 @@ function createService(
       exists: async () => hasRoom,
       findOne: async () => (hasRoom ? { hasGameStarted } : null),
     } as unknown as Repository<Room>,
-    {} as Repository<Invitation>,
   )
   const store = {
     startAction: async (id: string): Promise<GameData> => {
@@ -300,7 +298,12 @@ test("RoomsController.processPlayerMessage: passes user, room and text, wraps th
       return "Вокруг тихо."
     },
   } as unknown as MessagesService
-  const controller = new RoomsController({} as RoomsService, messages, {} as CharactersService)
+  const controller = new RoomsController(
+    {} as RoomsService,
+    messages,
+    {} as CharactersService,
+    {} as InvitationsService,
+  )
 
   const result = await controller.processPlayerMessage(userId, roomId, { text: "Осматриваюсь" })
 

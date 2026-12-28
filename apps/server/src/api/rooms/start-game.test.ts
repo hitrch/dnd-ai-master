@@ -29,10 +29,10 @@ import { UuidPipe } from "../common/pipes/uuid.pipe.js"
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js"
 import type { UsersService } from "../users/users.service.js"
 import { RoomsController } from "./controllers/rooms.controller.js"
-import type { Invitation } from "./entities/invitation.entity.js"
 import type { RoomMember } from "./entities/room-member.entity.js"
 import type { Room } from "./entities/room.entity.js"
 import type { CharactersService } from "./services/characters.service.js"
+import type { InvitationsService } from "./services/invitations.service.js"
 import { MessagesService } from "./services/messages.service.js"
 import { RoomsService } from "./services/rooms.service.js"
 import type { PostgresGameStore } from "./store/postgres-game-store.js"
@@ -103,7 +103,6 @@ function createService(
   const roomsService = new RoomsService(
     {} as DataSource,
     usersService,
-    {} as PostgresGameStore,
     {
       find: async () => {
         log.push("members")
@@ -114,7 +113,6 @@ function createService(
       findOne: async ({ select }: { select?: Record<string, unknown> }) =>
         hasRoom ? pickSelected(room, select) : null,
     } as unknown as Repository<Room>,
-    {} as Repository<Invitation>,
   )
   const store = {
     startAction: async (): Promise<GameData> => {
@@ -264,7 +262,12 @@ test("RoomsController.startGame: passes user, room and body, wraps the answer", 
       return "Вы в таверне."
     },
   } as unknown as MessagesService
-  const controller = new RoomsController({} as RoomsService, messages, {} as CharactersService)
+  const controller = new RoomsController(
+    {} as RoomsService,
+    messages,
+    {} as CharactersService,
+    {} as InvitationsService,
+  )
 
   assert.deepEqual(await controller.startGame(ownerId, roomId, body), { text: "Вы в таверне." })
   assert.deepEqual(received, [[ownerId, roomId, body]])

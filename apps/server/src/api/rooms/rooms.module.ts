@@ -12,6 +12,7 @@ import { ModelModule } from "../model/model.module.js"
 import { MessagesService } from "./services/messages.service.js"
 import { CharactersService } from "./services/characters.service.js"
 import { CharacterTemplatesModule } from "../character-templates/character-templates.module.js"
+import { InvitationsService } from "./services/invitations.service.js"
 
 @Module({
   imports: [
@@ -21,6 +22,12 @@ import { CharacterTemplatesModule } from "../character-templates/character-templ
     CharacterTemplatesModule,
   ],
   controllers: [RoomsController, InvitationsController],
-  providers: [RoomsService, PostgresGameStore, MessagesService, CharactersService],
+  providers: [
+    RoomsService,
+    PostgresGameStore,
+    MessagesService,
+    CharactersService,
+    InvitationsService,
+  ],
 })
 export class RoomsModule {}
