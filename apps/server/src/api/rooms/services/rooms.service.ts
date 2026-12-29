@@ -107,11 +107,14 @@ export class RoomsService {
       where: { id: roomId },
     })
     if (!doesRoomExist) throw new NotFoundException("Room not found")
+    if (!(await this.isRoomMember(userId, roomId)))
+      throw new ForbiddenException("User is not in the room")
+  }
 
-    const doesRoomHaveUser = await this.roomMemberRepository.exists({
+  async isRoomMember(userId: string, roomId: string): Promise<boolean> {
+    return await this.roomMemberRepository.exists({
       where: { userId, roomId },
     })
-    if (!doesRoomHaveUser) throw new ForbiddenException("User is not in the room")
   }
 
   async hasGameStartedInRoom(roomId: string): Promise<boolean> {

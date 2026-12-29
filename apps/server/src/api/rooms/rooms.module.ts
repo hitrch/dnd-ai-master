@@ -13,6 +13,7 @@ import { MessagesService } from "./services/messages.service.js"
 import { CharactersService } from "./services/characters.service.js"
 import { CharacterTemplatesModule } from "../character-templates/character-templates.module.js"
 import { InvitationsService } from "./services/invitations.service.js"
+import { MembersService } from "./services/members.service.js"
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { InvitationsService } from "./services/invitations.service.js"
     MessagesService,
     CharactersService,
     InvitationsService,
+    MembersService,
   ],
 })
 export class RoomsModule {}

@@ -15,12 +15,16 @@ export function mapGameLog(gameData: Pick<GameData, "summary" | "history">): Gam
         messages.push({
           messageType: "player_text",
           characterId: message.characterId,
+          characterName: message.characterName,
           text: message.text,
         })
         break
       }
       case "model_text": {
         messages.push({ messageType: "model_text", text: message.text })
+        break
+      }
+      case "character_left": {
         break
       }
       default: {

@@ -136,6 +136,13 @@ export function translateStoryMessagesToMessages(
         result.push({ role: "user", content: message.messageType })
         break
       }
+      case "character_left": {
+        result.push({
+          role: "user",
+          content: `Character ${message.characterName} has left the party for good`,
+        })
+        break
+      }
       default: {
         const unreachable: never = message
         throw new Error(`Unhandled message type: ${JSON.stringify(unreachable)}`)

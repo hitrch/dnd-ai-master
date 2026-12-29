@@ -6,6 +6,7 @@ import { createInitialState } from "../../../engine/initialState.js"
 import type { GameData } from "../../../types.js"
 import { Invitation } from "../entities/invitation.entity.js"
 import { Room } from "../entities/room.entity.js"
+import { RoomMember } from "../entities/room-member.entity.js"
 import { RoomBusyError } from "../../../storage/errors.js"
 import { PostgresGameStore } from "./postgres-game-store.js"
 
@@ -16,7 +17,12 @@ function storedRow(): Record<string, unknown> {
   return {
     gameState: createInitialState(),
     history: [
-      { messageType: "player_text", text: "Осматриваюсь", characterId: "p1" },
+      {
+        messageType: "player_text",
+        text: "Осматриваюсь",
+        characterId: "p1",
+        characterName: "Арвен",
+      },
       { messageType: "model_text", text: "Вокруг тихо." },
     ],
     summary: "Герои пришли в деревню.",
@@ -24,6 +30,7 @@ function storedRow(): Record<string, unknown> {
   }
 }
 
+type Member = { roomId: string; userId: string }
 type Deferred = { promise: Promise<void>; release: () => void }
 function deferred(): Deferred {
   let release!: () => void
@@ -42,6 +49,7 @@ function createStore(
     updateError?: Error
     findGate?: Deferred
     invitedRoomIds?: string[]
+    members?: Member[]
     deleteError?: Error
     commitError?: Error
     commitGate?: Deferred
@@ -87,19 +95,36 @@ function createStore(
       return { affected, raw: [] }
     },
   }
+  const members = { list: options.members ?? [] }
+  const membersInTransaction = {
+    delete: async (where: Member) => {
+      steps.push("delete member")
+      if (options.deleteError) throw options.deleteError
+      const kept = members.list.filter(
+        (m) => m.roomId !== where.roomId || m.userId !== where.userId,
+      )
+      const affected = members.list.length - kept.length
+      members.list = kept
+      return { affected, raw: [] }
+    },
+  }
   const manager = {
     getRepository: (entity: unknown) => {
       if (entity === Room) return roomsInTransaction
       if (entity === Invitation) return invitationsInTransaction
+      if (entity === RoomMember) return membersInTransaction
       throw new Error("Unexpected entity in the transaction")
     },
     update: (_entity: unknown, id: string, data: Record<string, unknown>) =>
       roomsInTransaction.update(id, data),
-    delete: (_entity: unknown, where: { roomId: string }) => invitationsInTransaction.delete(where),
+    delete: (entity: unknown, where: Member) =>
+      entity === RoomMember
+        ? membersInTransaction.delete(where)
+        : invitationsInTransaction.delete(where),
   }
   const dataSource = {
     transaction: async (run: (m: typeof manager) => Promise<unknown>) => {
-      const before = { rows: { ...rows }, roomIds: invitations.roomIds }
+      const before = { rows: { ...rows }, roomIds: invitations.roomIds, members: members.list }
       try {
         const result = await run(manager)
         steps.push("commit")
@@ -110,6 +135,7 @@ function createStore(
         for (const id of Object.keys(rows)) delete rows[id]
         Object.assign(rows, before.rows)
         invitations.roomIds = before.roomIds
+        members.list = before.members
         throw e
       }
     },
@@ -119,7 +145,7 @@ function createStore(
     repository as unknown as Repository<Room>,
     dataSource as unknown as DataSource,
   )
-  return { store, rows, finds, updates, invitations, steps }
+  return { store, rows, finds, updates, invitations, members, steps }
 }
 
 function newData(): GameData {
@@ -127,7 +153,14 @@ function newData(): GameData {
   gameState.location = { name: "Таверна", description: "Шумно и тепло." }
   return {
     gameState,
-    history: [{ messageType: "player_text", text: "Захожу в таверну", characterId: "p1" }],
+    history: [
+      {
+        messageType: "player_text",
+        text: "Захожу в таверну",
+        characterId: "p1",
+        characterName: "Арвен",
+      },
+    ],
     summary: "Новое саммари.",
     setting: "Мрачное фэнтези.",
   }
@@ -358,6 +391,93 @@ test("commitGameStart: no setting — error before the database, the lock stays 
 test("commitGameStart: without an active action — rejected, nothing is written", async () => {
   const { store, steps } = createStore()
   await assert.rejects(store.commitGameStart(roomId, newData()), /no active action/)
+  assert.deepEqual(steps, [])
+})
+
+// --- commitMemberLeave ---
+
+const leaving: Member = { roomId, userId: "u1" }
+const staying: Member = { roomId, userId: "u2" }
+const inOtherRoom: Member = { roomId: otherRoomId, userId: "u1" }
+
+test("commitMemberLeave: writes gameState, history and summary, not the setting or the started flag", async () => {
+  const { store, updates } = createStore({ members: [leaving] })
+  await store.startAction(roomId)
+  const data = newData()
+  await store.commitMemberLeave(roomId, "u1", data)
+  assert.deepEqual(updates, [
+    {
+      id: roomId,
+      data: { gameState: data.gameState, history: data.history, summary: data.summary },
+    },
+  ])
+})
+
+test("commitMemberLeave: deletes only this user from only this room", async () => {
+  const { store, members } = createStore({ members: [leaving, staying, inOtherRoom] })
+  await store.startAction(roomId)
+  await store.commitMemberLeave(roomId, "u1", newData())
+  assert.deepEqual(members.list, [staying, inOtherRoom])
+})
+
+// acceptInvitation locks the room first, then touches the members: the same order here
+test("commitMemberLeave: the room is updated before the member, in one transaction", async () => {
+  const { store, steps } = createStore({ members: [leaving] })
+  await store.startAction(roomId)
+  await store.commitMemberLeave(roomId, "u1", newData())
+  assert.deepEqual(steps, ["update room", "delete member", "commit"])
+})
+
+test("commitMemberLeave: the room stays locked until COMMIT is done, then it is free", async () => {
+  const commitGate = deferred()
+  const { store, steps } = createStore({ commitGate, members: [leaving] })
+  await store.startAction(roomId)
+  const commit = store.commitMemberLeave(roomId, "u1", newData())
+  while (!steps.includes("commit")) await new Promise((resolve) => setImmediate(resolve))
+  try {
+    await assert.rejects(store.startAction(roomId), RoomBusyError)
+  } finally {
+    commitGate.release()
+    await commit
+  }
+  await assert.doesNotReject(store.startAction(roomId))
+})
+
+test("commitMemberLeave: any failure — the same error goes up, rolled back, the lock stays for cancel", async () => {
+  const failure = new Error("connection lost")
+  for (const key of ["updateError", "deleteError", "commitError"] as const) {
+    const { store, rows, members } = createStore({ [key]: failure, members: [leaving] })
+    await store.startAction(roomId)
+    await assert.rejects(
+      store.commitMemberLeave(roomId, "u1", newData()),
+      (e) => e === failure,
+      key,
+    )
+    assert.deepEqual(rows[roomId], storedRow(), key)
+    assert.deepEqual(members.list, [leaving], key)
+    await assert.doesNotReject(store.cancelAction(roomId), key)
+  }
+})
+
+test("commitMemberLeave: not a member — error, the room is rolled back, the lock stays for cancel", async () => {
+  const { store, rows } = createStore({ members: [staying] })
+  await store.startAction(roomId)
+  await assert.rejects(store.commitMemberLeave(roomId, "u1", newData()), /u1/)
+  assert.deepEqual(rows[roomId], storedRow())
+  await assert.doesNotReject(store.cancelAction(roomId))
+})
+
+test("commitMemberLeave: room deleted during the action — error, the lock stays for cancel", async () => {
+  const { store, rows } = createStore({ members: [leaving] })
+  await store.startAction(roomId)
+  delete rows[roomId]
+  await assert.rejects(store.commitMemberLeave(roomId, "u1", newData()), /no rows affected/)
+  await assert.doesNotReject(store.cancelAction(roomId))
+})
+
+test("commitMemberLeave: without an active action — rejected, nothing is written", async () => {
+  const { store, steps } = createStore({ members: [leaving] })
+  await assert.rejects(store.commitMemberLeave(roomId, "u1", newData()), /no active action/)
   assert.deepEqual(steps, [])
 })
 

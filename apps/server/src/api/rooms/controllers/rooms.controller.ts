@@ -57,6 +57,7 @@ import { UuidPipe, UuidSchema } from "../../common/pipes/uuid.pipe.js"
 import { MessagesService } from "../services/messages.service.js"
 import { CharactersService } from "../services/characters.service.js"
 import { InvitationsService } from "../services/invitations.service.js"
+import { MembersService } from "../services/members.service.js"
 
 @Controller("rooms")
 export class RoomsController {
@@ -65,6 +66,7 @@ export class RoomsController {
     private readonly messagesService: MessagesService,
     private readonly charactersService: CharactersService,
     private readonly invitationsService: InvitationsService,
+    private readonly membersService: MembersService,
   ) {}
 
   @Post()
@@ -241,5 +243,39 @@ export class RoomsController {
     @Param("id", UuidPipe) roomId: string,
   ): Promise<RoomDetailsResponse> {
     return this.roomsService.getRoomDetails(userId, roomId)
+  }
+
+  @Post(":id/leave")
+  @ApiParam({ name: "id", schema: zodToOpenApiSchema(UuidSchema) })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse({ description: "User left the room" })
+  @ApiBadRequestResponse({ description: "Invalid id" })
+  @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
+  @ApiForbiddenResponse({ description: "User is not in the room" })
+  @ApiNotFoundResponse({ description: "Room not found" })
+  @ApiConflictResponse({ description: "The room is busy" })
+  async leaveRoom(
+    @CurrentUser() userId: string,
+    @Param("id", UuidPipe) roomId: string,
+  ): Promise<void> {
+    await this.membersService.leaveRoom(userId, roomId)
+  }
+
+  @Delete(":id/members/:userId")
+  @ApiParam({ name: "id", schema: zodToOpenApiSchema(UuidSchema) })
+  @ApiParam({ name: "userId", schema: zodToOpenApiSchema(UuidSchema) })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse({ description: "The user was kicked" })
+  @ApiBadRequestResponse({ description: "Invalid room or user id" })
+  @ApiUnauthorizedResponse({ description: "Missing or invalid token, or user no longer exists" })
+  @ApiForbiddenResponse({ description: "Is not owner or tries to kick himself" })
+  @ApiNotFoundResponse({ description: "Room not found, or user is not in the room" })
+  @ApiConflictResponse({ description: "The room is busy" })
+  async kickRoomMember(
+    @CurrentUser() ownerId: string,
+    @Param("id", UuidPipe) roomId: string,
+    @Param("userId", UuidPipe) userId: string,
+  ): Promise<void> {
+    await this.membersService.kickRoomMember(ownerId, userId, roomId)
   }
 }

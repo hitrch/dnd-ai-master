@@ -6,7 +6,12 @@ import type { ModelProvider, ModelResponse, StoryMessage, ToolDefinition } from 
 
 const okResponse: ModelResponse = { messageType: "model_text", text: "Дверь открыта." }
 const messages: StoryMessage[] = [
-  { messageType: "player_text", text: "Открываю дверь.", characterId: "p1" },
+  {
+    messageType: "player_text",
+    text: "Открываю дверь.",
+    characterId: "p1",
+    characterName: "Арвен",
+  },
 ]
 const tools: ToolDefinition[] = []
 const instruction = "You are the master."

@@ -146,6 +146,7 @@ export const GameLogMessageSchema = z.discriminatedUnion("messageType", [
   z.object({
     messageType: z.literal("player_text"),
     characterId: z.string(),
+    characterName: z.string(),
     text: z.string(),
   }),
 ])

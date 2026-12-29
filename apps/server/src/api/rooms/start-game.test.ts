@@ -33,6 +33,7 @@ import type { RoomMember } from "./entities/room-member.entity.js"
 import type { Room } from "./entities/room.entity.js"
 import type { CharactersService } from "./services/characters.service.js"
 import type { InvitationsService } from "./services/invitations.service.js"
+import type { MembersService } from "./services/members.service.js"
 import { MessagesService } from "./services/messages.service.js"
 import { RoomsService } from "./services/rooms.service.js"
 import type { PostgresGameStore } from "./store/postgres-game-store.js"
@@ -267,6 +268,7 @@ test("RoomsController.startGame: passes user, room and body, wraps the answer", 
     messages,
     {} as CharactersService,
     {} as InvitationsService,
+    {} as MembersService,
   )
 
   assert.deepEqual(await controller.startGame(ownerId, roomId, body), { text: "Вы в таверне." })

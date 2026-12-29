@@ -8,6 +8,7 @@ import { HistorySchema } from "../../../model/types.js"
 import { safeParseData } from "../../../utils.js"
 import { RoomBusyError } from "../../../storage/errors.js"
 import { Invitation } from "../entities/invitation.entity.js"
+import { RoomMember } from "../entities/room-member.entity.js"
 
 @Injectable()
 export class PostgresGameStore implements ActionStore {
@@ -51,6 +52,27 @@ export class PostgresGameStore implements ActionStore {
         throw new Error(`Failed to update room with id ${roomId}: no rows affected`)
 
       await manager.getRepository(Invitation).delete({ roomId })
+    })
+    this.lockedRoomIds.delete(roomId)
+  }
+
+  async commitMemberLeave(roomId: string, userId: string, data: GameData): Promise<void> {
+    if (!this.lockedRoomIds.has(roomId))
+      throw new Error(`Room with id ${roomId} has no active action`)
+
+    await this.dataSource.transaction(async (manager) => {
+      const updateResult = await manager.getRepository(Room).update(roomId, {
+        gameState: data.gameState,
+        // QueryDeepPartialEntity recurses into jsonb and rejects `unknown` in args/event; the data is already typed
+        history: data.history as QueryDeepPartialEntity<Room>["history"],
+        summary: data.summary,
+      })
+      if (!updateResult.affected)
+        throw new Error(`Failed to update room with id ${roomId}: no rows affected`)
+
+      const deleteResult = await manager.delete(RoomMember, { roomId, userId })
+      if (!deleteResult.affected)
+        throw new Error(`Failed to remove user with id ${userId} from the room`)
     })
     this.lockedRoomIds.delete(roomId)
   }

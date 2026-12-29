@@ -18,6 +18,7 @@ import {
   spawnEnemies,
   changeLocation,
   updateWorldBook,
+  removeCharacter,
 } from "./engine.js"
 
 const state = GameStateSchema.parse({
@@ -2588,4 +2589,79 @@ test("world book schemas: text up to 200 characters, a note in the state is neve
   assert.equal(book([{ id: "note-1", text: "я".repeat(201) }]), false)
   assert.equal(book([{ text: "Без id." }]), false)
   assert.equal(GameStateSchema.safeParse({ ...state, worldBook: undefined }).success, false)
+})
+
+// ---------- remove character ----------
+
+const arwen = crowd.players[0]!.id
+
+test("remove character: outside combat only the character disappears", () => {
+  const before = structuredClone(crowd)
+  const next = removeCharacter(crowd, arwen, sequence().rng)
+  assert.deepEqual(next, { ...crowd, players: [ally] })
+  assert.deepEqual(crowd, before)
+})
+
+test("remove character: the last character can leave", () => {
+  assert.deepEqual(removeCharacter(state, arwen, sequence().rng).players, [])
+})
+
+test("remove character: an unknown character throws", () => {
+  assert.throws(() => removeCharacter(state, ally.id, sequence().rng), /not present/)
+})
+
+test("remove character: combat without the character is not changed", () => {
+  const s = inCombat(["p2", "e1"], "e1")
+  assert.deepEqual(removeCharacter(s, arwen, sequence().rng).combat, s.combat)
+})
+
+test("remove character: not their turn, only the order changes", () => {
+  const s = inCombat(["p1", "e1", "p2", "e2"], "e1")
+  const before = structuredClone(s)
+  const next = removeCharacter(s, arwen, sequence().rng)
+  assert.deepEqual(next.combat, { order: ["e1", "p2", "e2"], round: 1, activeCreatureId: "e1" })
+  assert.deepEqual(next.players, [ally])
+  assert.deepEqual(next.enemies, s.enemies)
+  assert.deepEqual(s, before)
+})
+
+test("remove character: on their turn the turn passes on, skipping the dead", () => {
+  const s = inCombat(["p1", "e1", "p2", "e2"], "p1", crowdWith("e1", { hp: 0 }))
+  const next = removeCharacter(s, arwen, sequence().rng)
+  assert.deepEqual(next.combat, { order: ["e1", "p2", "e2"], round: 1, activeCreatureId: "p2" })
+})
+
+test("remove character: the active one is last in the order, a new round starts", () => {
+  const s = inCombat(["e1", "p2", "p1"], "p1")
+  const next = removeCharacter(s, arwen, sequence().rng)
+  assert.deepEqual(next.combat, { order: ["e1", "p2"], round: 2, activeCreatureId: "e1" })
+})
+
+test("remove character: a dying ally rolls a death save when the turn passes", () => {
+  const { rng, calls } = sequence(d20(5))
+  const s = inCombat(["p1", "p2", "e1"], "p1", crowdWith("p2", { hp: 0 }))
+  const next = removeCharacter(s, arwen, rng)
+  assert.equal(calls(), 1)
+  assert.equal(next.players[0]?.saveRollFails, 1)
+  assert.deepEqual(next.combat, { order: ["p2", "e1"], round: 1, activeCreatureId: "e1" })
+})
+
+test("remove character: the only player leaves, the combat closes on any turn", () => {
+  for (const active of ["p1", "e1"]) {
+    const next = removeCharacter(inCombat(["p1", "e1"], active), arwen, sequence().rng)
+    assert.equal(next.combat, null, active)
+    assert.deepEqual(next.players, [ally], active)
+  }
+})
+
+test("remove character: only a dead ally is left, the combat closes without dice", () => {
+  const s = inCombat(["p1", "p2", "e1"], "p1", crowdWith("p2", { hp: 0, saveRollFails: 3 }))
+  assert.equal(removeCharacter(s, arwen, sequence().rng).combat, null)
+})
+
+test("remove character: the last ally dies on the passed turn, the combat closes", () => {
+  const s = inCombat(["p1", "p2", "e1"], "p1", crowdWith("p2", { hp: 0, saveRollFails: 2 }))
+  const next = removeCharacter(s, arwen, sequence(d20(5)).rng)
+  assert.equal(next.players[0]?.saveRollFails, 3)
+  assert.equal(next.combat, null)
 })

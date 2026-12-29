@@ -358,7 +358,12 @@ test("toMessages: the system instruction comes first, even with an empty history
 test("toMessages: player text becomes user, model text becomes assistant", () => {
   const m = translateStoryMessagesToMessages(
     [
-      { messageType: "player_text", text: "Открываю дверь.", characterId: "p1" },
+      {
+        messageType: "player_text",
+        text: "Открываю дверь.",
+        characterId: "p1",
+        characterName: "Арвен",
+      },
       { messageType: "model_text", text: "Дверь скрипит." },
     ],
     instruction,
@@ -374,6 +379,16 @@ test("toMessages: the start of the game becomes a non-empty user message", () =>
   assert.equal(m.length, 2)
   assert.equal(m[1]!.role, "user")
   assert.ok(m[1]!.content)
+})
+
+test("toMessages: a left character becomes a user message with the name", () => {
+  const m = translateStoryMessagesToMessages(
+    [{ messageType: "character_left", characterName: "Гром" }],
+    instruction,
+  )
+  assert.equal(m.length, 2)
+  assert.equal(m[1]!.role, "user")
+  assert.match(JSON.stringify(m[1]!.content), /Гром.*left/)
 })
 
 test("toMessages: tool calls become one assistant message with stringified args", () => {
@@ -398,7 +413,12 @@ test("toMessages: tool calls become one assistant message with stringified args"
 
 test("toMessages: each record becomes its own tool message with the event and the id of its call", () => {
   const history: StoryMessage[] = [
-    { messageType: "player_text", text: "Крадусь и бью гоблина.", characterId: "p1" },
+    {
+      messageType: "player_text",
+      text: "Крадусь и бью гоблина.",
+      characterId: "p1",
+      characterName: "Арвен",
+    },
     { messageType: "tool_calls", calls: [checkCall, damageCall] },
     { messageType: "tool_results", results: [ok(checkRecord), ok(damageRecord)] },
   ]
@@ -448,11 +468,11 @@ test("toMessages: two calls of the same tool in one message get different ids", 
 
 test("toMessages: results of a later round point to the calls of that round", () => {
   const history: StoryMessage[] = [
-    { messageType: "player_text", text: "Крадусь.", characterId: "p1" },
+    { messageType: "player_text", text: "Крадусь.", characterId: "p1", characterName: "Арвен" },
     { messageType: "tool_calls", calls: [checkCall] },
     { messageType: "tool_results", results: [ok(checkRecord)] },
     { messageType: "model_text", text: "Гоблин не заметил." },
-    { messageType: "player_text", text: "Бью его.", characterId: "p1" },
+    { messageType: "player_text", text: "Бью его.", characterId: "p1", characterName: "Арвен" },
     { messageType: "tool_calls", calls: [damageCall] },
     { messageType: "tool_results", results: [ok(damageRecord)] },
   ]

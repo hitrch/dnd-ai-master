@@ -32,6 +32,7 @@ import type { RoomMember } from "./entities/room-member.entity.js"
 import type { Room } from "./entities/room.entity.js"
 import type { CharactersService } from "./services/characters.service.js"
 import type { InvitationsService } from "./services/invitations.service.js"
+import type { MembersService } from "./services/members.service.js"
 import { MessagesService } from "./services/messages.service.js"
 import { RoomsService } from "./services/rooms.service.js"
 import type { PostgresGameStore } from "./store/postgres-game-store.js"
@@ -139,11 +140,23 @@ test("MessagesService: a member's text goes to the model, the answer is committe
 
   assert.deepEqual(memberLookups, [{ userId, roomId }])
   assert.deepEqual(requests, [
-    [{ messageType: "player_text", text: "Мирра: Осматриваюсь", characterId: userId }],
+    [
+      {
+        messageType: "player_text",
+        text: "Мирра: Осматриваюсь",
+        characterId: userId,
+        characterName: "Мирра",
+      },
+    ],
   ])
   assert.deepEqual(log, [`start ${roomId}`, `commit ${roomId}`])
   assert.deepEqual(commits[0]?.data.history, [
-    { messageType: "player_text", text: "Осматриваюсь", characterId: userId },
+    {
+      messageType: "player_text",
+      text: "Осматриваюсь",
+      characterId: userId,
+      characterName: "Мирра",
+    },
     { messageType: "model_text", text: "Вокруг тихо." },
   ])
 })
@@ -303,6 +316,7 @@ test("RoomsController.processPlayerMessage: passes user, room and text, wraps th
     messages,
     {} as CharactersService,
     {} as InvitationsService,
+    {} as MembersService,
   )
 
   const result = await controller.processPlayerMessage(userId, roomId, { text: "Осматриваюсь" })

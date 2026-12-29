@@ -17,7 +17,7 @@ import {
   updateWorldBook,
 } from "../engine/engine.js"
 import type { Rng } from "../engine/engine.js"
-import { type Character, ToolArgsSchemas } from "@dnd/shared"
+import { ToolArgsSchemas } from "@dnd/shared"
 import type { GameState } from "@dnd/shared"
 import { isTool } from "../utils.js"
 import { toolDefinitions } from "./toolDefinitions.js"
@@ -420,22 +420,18 @@ export function compactHistory(
         index >= firstFullActionIndex ||
         m.messageType === "player_text" ||
         m.messageType === "model_text" ||
-        m.messageType === "game_start",
+        m.messageType === "game_start" ||
+        m.messageType === "character_left",
     )
   }
 
   return messages
 }
 
-export function addAuthorNames(messages: StoryMessage[], characters: Character[]): StoryMessage[] {
+export function addAuthorNames(messages: StoryMessage[]): StoryMessage[] {
   return messages.map((message) => {
     return message.messageType === "player_text"
-      ? {
-          ...message,
-          text:
-            `${characters.find((character) => character.id === message.characterId)?.name ?? "Unknown"}: ` +
-            message.text,
-        }
+      ? { ...message, text: `${message.characterName}: ` + message.text }
       : message
   })
 }
@@ -538,11 +534,13 @@ export class Master {
   ): Promise<string> {
     const gameData = await this.store.startAction(this.roomId)
     try {
-      if (!gameData.gameState.players.some((character) => character.id === characterId))
-        throw new Error(`Character with id ${characterId} not found`)
+      const player = gameData.gameState.players.find((character) => character.id === characterId)
+      if (!player) throw new Error(`Character with id ${characterId} not found`)
       assertCanProcess(characterId, gameData)
 
-      const messages: StoryMessage[] = [{ messageType: "player_text", text, characterId }]
+      const messages: StoryMessage[] = [
+        { messageType: "player_text", text, characterId, characterName: player.name },
+      ]
       const response = await this.processAction(gameData, messages, toolDefinitions)
       await this.store.commitAction(this.roomId, gameData)
       return response
@@ -574,7 +572,7 @@ export class Master {
         "Current game state: " +
         JSON.stringify(gameData.gameState)
       const modelResponse = await this.model.generate(
-        addAuthorNames([...gameData.history, ...messages], gameData.gameState.players),
+        addAuthorNames([...gameData.history, ...messages]),
         tools,
         instructions,
       )
@@ -592,7 +590,7 @@ export class Master {
           if (messagesToSummarize.length) {
             try {
               const summarizationModelResponse = await this.model.generate(
-                addAuthorNames(messagesToSummarize, gameData.gameState.players),
+                addAuthorNames(messagesToSummarize),
                 [],
                 modelDefinition.summaryInstruction + "\n" + `Summary so far: ${gameData.summary}`,
               )

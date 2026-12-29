@@ -97,6 +97,44 @@ export function translateEnemyHpToState(hp: number, maxHp: number): EnemyHealth 
   return "healthy"
 }
 
+export function removeCharacter(
+  state: GameState,
+  characterId: string,
+  rng: Rng = Math.random,
+): GameState {
+  if (!state.players.some((player) => player.id === characterId))
+    throw new Error("Character is not present")
+  if (!state.combat) {
+    return { ...state, players: state.players.filter((player) => player.id !== characterId) }
+  }
+
+  let newState = state
+  if (state.combat.activeCreatureId === characterId) {
+    const passTurnResult = passTurn(newState, rng)
+    if ("isOk" in passTurnResult) throw new Error(passTurnResult.errorText)
+
+    newState = passTurnResult.state
+  }
+  if (!newState.combat) throw new Error("No combat in state after turn passed")
+
+  newState = {
+    ...newState,
+    players: newState.players.filter((player) => player.id !== characterId),
+    combat: {
+      ...newState.combat,
+      order: newState.combat.order.filter((id) => id !== characterId),
+    },
+  }
+  if (hasCombatEnded(newState)) {
+    const endCombatResult = endCombat(newState)
+    if (!endCombatResult.isOk) throw new Error(endCombatResult.errorText)
+
+    return endCombatResult.state
+  }
+
+  return newState
+}
+
 export function rollD(rng: Rng, sides: number): number {
   return Math.floor(rng() * sides) + 1
 }

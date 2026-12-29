@@ -838,10 +838,19 @@ const say = (text: string): ModelResponse => ({ messageType: "model_text", text 
 const send = (master: Master, text: string, characterId = "p1") =>
   master.handleMessage(text, characterId, () => undefined)
 // A player's message as it is stored in the history
-const player = (text: string, characterId = "p1"): StoryMessage => ({
+const player = (
+  text: string,
+  characterId = "p1",
+  characterName = state.players[0]!.name,
+): StoryMessage => ({
   messageType: "player_text",
   text,
   characterId,
+  characterName,
+})
+const left = (characterName: string): StoryMessage => ({
+  messageType: "character_left",
+  characterName,
 })
 // The same message as the model receives it
 const signed = (text: string) => player(`Арвен: ${text}`)
@@ -909,7 +918,8 @@ test("handleMessage: every author is named in each round, the names are not stor
     players: [state.players[0]!, { ...state.players[0]!, id: "p2", name: "Борис", inventory: [] }],
   }
   const { store, log } = fakeStore(twoPlayers, [
-    player("Ухожу", "gone"),
+    // not in the state anymore, the name comes from the message
+    player("Ухожу", "gone", "Гром"),
     say("Он ушёл."),
     player("Стою"),
     say("Ты стоишь."),
@@ -921,16 +931,16 @@ test("handleMessage: every author is named in each round, the names are not stor
   assert.equal(calls.length, 2)
   for (const { messages } of calls) {
     assert.deepEqual(messages.slice(0, 5), [
-      player("Unknown: Ухожу", "gone"),
+      player("Гром: Ухожу", "gone", "Гром"),
       say("Он ушёл."),
       player("Арвен: Стою"),
       say("Ты стоишь."),
-      player("Борис: Бью", "p2"),
+      player("Борис: Бью", "p2", "Борис"),
     ])
   }
   assert.deepEqual(
     log.committed[0]!.history.filter((m) => m.messageType === "player_text"),
-    [player("Ухожу", "gone"), player("Стою"), player("Бью", "p2")],
+    [player("Ухожу", "gone", "Гром"), player("Стою"), player("Бью", "p2", "Борис")],
   )
 })
 
@@ -938,7 +948,7 @@ test("addAuthorNames: returns new messages, the given ones are not changed", () 
   const messages = [player("a"), say("b")]
   const copy = structuredClone(messages)
 
-  assert.deepEqual(addAuthorNames(messages, state.players), [signed("a"), say("b")])
+  assert.deepEqual(addAuthorNames(messages), [signed("a"), say("b")])
   assert.deepEqual(messages, copy)
 })
 
@@ -1844,6 +1854,36 @@ test("splitHistoryForSummary: the start of the game counts as an old action", ()
     messagesToSummarize: [gameStart, say("opening"), ...compacted("a")],
     messagesToKeep: action("b"),
   })
+})
+
+// --- a character left the party ---
+
+test("compactHistory: an old mark of a left character is kept", () => {
+  const history = [...action("a"), left("Гром"), ...action("b")]
+  assert.deepEqual(compactHistory(history, 1), [...compacted("a"), left("Гром"), ...action("b")])
+})
+
+test("compactHistory: a left character is not an action and does not push out a real one", () => {
+  const history = [...action("a"), ...action("b"), left("Гром"), left("Борин")]
+  assert.deepEqual(compactHistory(history, 2), history)
+})
+
+test("splitHistoryForSummary: a left character is not counted, but goes to the summary", () => {
+  const history = [...compacted("a"), left("Гром"), ...action("b")]
+  assert.deepEqual(splitHistoryForSummary(history, 1, 2).messagesToSummarize, [])
+  assert.deepEqual(splitHistoryForSummary(history, 1, 1), {
+    messagesToSummarize: [...compacted("a"), left("Гром")],
+    messagesToKeep: action("b"),
+  })
+})
+
+test("handleMessage: the model sees the mark of a left character before the new message", async () => {
+  const { store } = fakeStore(state, [...compacted("a"), left("Гром")])
+  const { model, calls } = fakeModel([say("ok")])
+
+  await send(new Master(store, ROOM, model, fixed(0.5)), "new")
+
+  assert.deepEqual(calls[0]!.messages.slice(-2), [left("Гром"), signed("new")])
 })
 
 // --- history and summary live in the store ---

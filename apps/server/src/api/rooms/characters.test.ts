@@ -30,6 +30,7 @@ import type { RoomMember } from "./entities/room-member.entity.js"
 import type { Room } from "./entities/room.entity.js"
 import { CharactersService } from "./services/characters.service.js"
 import type { InvitationsService } from "./services/invitations.service.js"
+import type { MembersService } from "./services/members.service.js"
 import type { MessagesService } from "./services/messages.service.js"
 import { RoomsService } from "./services/rooms.service.js"
 import { PostgresGameStore } from "./store/postgres-game-store.js"
@@ -49,7 +50,7 @@ const templateData: CharacterTemplateData = {
   inventory: [{ kind: "other", name: "Верёвка", description: "15 метров" }],
 }
 const history: StoryMessage[] = [
-  { messageType: "player_text", text: "Привет", characterId: otherUserId },
+  { messageType: "player_text", text: "Привет", characterId: otherUserId, characterName: "Борин" },
 ]
 
 // Real services and the real store (with its lock) over fake repositories
@@ -266,6 +267,7 @@ test("RoomsController.createCharacter: passes user, room and body, returns the s
     {} as MessagesService,
     characters,
     {} as InvitationsService,
+    {} as MembersService,
   )
 
   assert.equal(await controller.createCharacter(userId, roomId, body), character)

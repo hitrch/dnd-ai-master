@@ -19,6 +19,7 @@ import type { RoomMember } from "./entities/room-member.entity.js"
 import type { Room } from "./entities/room.entity.js"
 import type { CharactersService } from "./services/characters.service.js"
 import type { InvitationsService } from "./services/invitations.service.js"
+import type { MembersService } from "./services/members.service.js"
 import type { MessagesService } from "./services/messages.service.js"
 import { RoomsService } from "./services/rooms.service.js"
 
@@ -59,7 +60,12 @@ function createRoom(): Record<string, unknown> {
     history: [
       { messageType: "game_start" },
       { messageType: "model_text", text: "Вы в лесу" },
-      { messageType: "player_text", characterId: ownerId, text: "Осматриваюсь" },
+      {
+        messageType: "player_text",
+        characterId: ownerId,
+        characterName: "Мирра",
+        text: "Осматриваюсь",
+      },
       { messageType: "tool_calls", calls: [{ name: "roll_check", args: { dc: 15 } }] },
       { messageType: "model_text", text: "Тихо" },
     ],
@@ -126,7 +132,12 @@ test("RoomsService.getRoomDetails: returns the snapshot and the log, without the
     summary: "Герои встретились",
     messages: [
       { messageType: "model_text", text: "Вы в лесу" },
-      { messageType: "player_text", characterId: ownerId, text: "Осматриваюсь" },
+      {
+        messageType: "player_text",
+        characterId: ownerId,
+        characterName: "Мирра",
+        text: "Осматриваюсь",
+      },
       { messageType: "model_text", text: "Тихо" },
     ],
   })
@@ -246,6 +257,7 @@ test("RoomsController.getRoom: passes the current user and the room id, returns 
     {} as MessagesService,
     {} as CharactersService,
     {} as InvitationsService,
+    {} as MembersService,
   ).getRoom(ownerId, roomId)
 
   assert.deepEqual(received, [[ownerId, roomId]])

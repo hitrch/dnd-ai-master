@@ -53,6 +53,7 @@ import { Invitation } from "./entities/invitation.entity.js"
 import { RoomsService } from "./services/rooms.service.js"
 import type { CharactersService } from "./services/characters.service.js"
 import { InvitationsService } from "./services/invitations.service.js"
+import type { MembersService } from "./services/members.service.js"
 import type { MessagesService } from "./services/messages.service.js"
 import { RoomsController } from "./controllers/rooms.controller.js"
 import { InvitationsController } from "./controllers/invitations.controller.js"
@@ -314,6 +315,7 @@ test("RoomsController.createRoom: passes the current user and the body, returns 
     {} as MessagesService,
     {} as CharactersService,
     {} as InvitationsService,
+    {} as MembersService,
   ).createRoom({ name: "Таверна" }, ownerId)
 
   assert.deepEqual(received, [[ownerId, { name: "Таверна" }]])
@@ -457,6 +459,7 @@ test("RoomsController.getRoomsForUserId: passes the current user, returns the se
       {} as MessagesService,
       {} as CharactersService,
       {} as InvitationsService,
+      {} as MembersService,
     ).getRoomsForUserId(ownerId),
     [],
   )
@@ -662,6 +665,7 @@ test("RoomsController.updateRoom: passes current user, room id and body to the s
     {} as MessagesService,
     {} as CharactersService,
     {} as InvitationsService,
+    {} as MembersService,
   ).updateRoom(ownerId, roomId, { name: "Пещера" })
 
   assert.deepEqual(received, [[ownerId, roomId, { name: "Пещера" }]])
@@ -761,6 +765,7 @@ test("RoomsController.deleteRoomById: waits for the service, so its errors reach
       {} as MessagesService,
       {} as CharactersService,
       {} as InvitationsService,
+      {} as MembersService,
     ).deleteRoomById(ownerId, roomId),
     NotFoundException,
   )
@@ -1107,6 +1112,7 @@ test("RoomsController.inviteToRoom: passes current user, room id and invited use
     {} as MessagesService,
     {} as CharactersService,
     service,
+    {} as MembersService,
   ).inviteToRoom(ownerId, roomId, {
     userId: guestId,
   })

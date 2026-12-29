@@ -62,7 +62,7 @@ function geminiResponse(parts: Part[] | undefined): GenerateContentResponse {
 
 test("toContent: player text becomes a user text part", () => {
   const c = translateStoryMessagesToContent([
-    { messageType: "player_text", text: "Привет", characterId: "p1" },
+    { messageType: "player_text", text: "Привет", characterId: "p1", characterName: "Арвен" },
   ])
   assert.deepEqual(c, [{ role: "user", parts: [{ text: "Привет" }] }])
 })
@@ -72,6 +72,15 @@ test("toContent: the start of the game becomes a non-empty user text part", () =
   assert.equal(c.length, 1)
   assert.equal(c[0]!.role, "user")
   assert.ok(c[0]!.parts?.[0]?.text)
+})
+
+test("toContent: a left character becomes a user text part with the name", () => {
+  const c = translateStoryMessagesToContent([
+    { messageType: "character_left", characterName: "Гром" },
+  ])
+  assert.equal(c.length, 1)
+  assert.equal(c[0]!.role, "user")
+  assert.match(c[0]!.parts?.[0]?.text ?? "", /Гром.*left/)
 })
 
 test("toContent: model text becomes a model text part", () => {
@@ -153,7 +162,7 @@ test("toContent: a failed result becomes a functionResponse with the error objec
 
 test("toContent: order and count of messages are preserved", () => {
   const c = translateStoryMessagesToContent([
-    { messageType: "player_text", text: "Бью", characterId: "p1" },
+    { messageType: "player_text", text: "Бью", characterId: "p1", characterName: "Арвен" },
     {
       messageType: "tool_calls",
       calls: [

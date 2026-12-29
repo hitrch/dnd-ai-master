@@ -14,7 +14,12 @@ function createHistory(): StoryMessage[] {
   return [
     { messageType: "game_start" },
     { messageType: "model_text", text: "You enter a cave" },
-    { messageType: "player_text", characterId: "player-1", text: "I look around" },
+    {
+      messageType: "player_text",
+      characterId: "player-1",
+      characterName: "Mira",
+      text: "I look around",
+    },
     { messageType: "tool_calls", calls: [{ name: "roll_check", args: { dc: 15 } }] },
     {
       messageType: "tool_results",
@@ -24,16 +29,32 @@ function createHistory(): StoryMessage[] {
       ],
     },
     { messageType: "model_text", text: "You see nothing" },
-    { messageType: "player_text", characterId: "player-2", text: "I light a torch" },
+    { messageType: "character_left", characterName: "Mira" },
+    {
+      messageType: "player_text",
+      characterId: "player-2",
+      characterName: "Boris",
+      text: "I light a torch",
+    },
   ]
 }
 
 test("mapGameLog: only player and master texts are left, in the same order", () => {
   assert.deepEqual(mapGameLog(createGameData(createHistory())).messages, [
     { messageType: "model_text", text: "You enter a cave" },
-    { messageType: "player_text", characterId: "player-1", text: "I look around" },
+    {
+      messageType: "player_text",
+      characterId: "player-1",
+      characterName: "Mira",
+      text: "I look around",
+    },
     { messageType: "model_text", text: "You see nothing" },
-    { messageType: "player_text", characterId: "player-2", text: "I light a torch" },
+    {
+      messageType: "player_text",
+      characterId: "player-2",
+      characterName: "Boris",
+      text: "I light a torch",
+    },
   ])
 })
 
@@ -68,11 +89,20 @@ test("mapGameLog: the log matches GameLogSchema without extra fields", () => {
   assert.deepEqual(GameLogSchema.parse(log), log)
 })
 
-test("GameLogSchema: a player message requires characterId, a master message does not", () => {
+test("GameLogSchema: a player message requires the author's id and name, a master message does not", () => {
   const parse = (message: unknown) =>
     GameLogSchema.safeParse({ summary: "", messages: [message] }).success
 
-  assert.equal(parse({ messageType: "player_text", text: "Hi" }), false)
-  assert.equal(parse({ messageType: "player_text", characterId: "player-1", text: "Hi" }), true)
+  assert.equal(parse({ messageType: "player_text", characterName: "Mira", text: "Hi" }), false)
+  assert.equal(parse({ messageType: "player_text", characterId: "player-9", text: "Hi" }), false)
+  assert.equal(
+    parse({
+      messageType: "player_text",
+      characterId: "player-1",
+      characterName: "Mira",
+      text: "Hi",
+    }),
+    true,
+  )
   assert.equal(parse({ messageType: "model_text", text: "Hi" }), true)
 })

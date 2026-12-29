@@ -39,6 +39,7 @@ export const HistoryMessageSchema = z.discriminatedUnion("messageType", [
     messageType: z.literal("player_text"),
     text: z.string(),
     characterId: z.string(),
+    characterName: z.string(),
   }),
   z.object({
     messageType: z.literal("model_text"),
@@ -51,6 +52,10 @@ export const HistoryMessageSchema = z.discriminatedUnion("messageType", [
   z.object({
     messageType: z.literal("tool_results"),
     results: HistoryToolResultsSchema,
+  }),
+  z.object({
+    messageType: z.literal("character_left"),
+    characterName: z.string(),
   }),
 ])
 export type StoryMessage = z.infer<typeof HistoryMessageSchema>
