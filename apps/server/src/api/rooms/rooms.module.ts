@@ -31,5 +31,6 @@ import { MembersService } from "./services/members.service.js"
     InvitationsService,
     MembersService,
   ],
+  exports: [MembersService],
 })
 export class RoomsModule {}

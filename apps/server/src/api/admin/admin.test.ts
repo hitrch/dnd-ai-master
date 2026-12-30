@@ -19,6 +19,7 @@ import { UuidPipe } from "../common/pipes/uuid.pipe.js"
 import type { DataSource, EntityManager } from "typeorm"
 import type { UsersService } from "../users/users.service.js"
 import type { SessionsService } from "../auth/sessions/sessions.service.js"
+import type { MembersService } from "../rooms/services/members.service.js"
 import type { User } from "../users/user.entity.js"
 import { AdminService } from "./admin.service.js"
 import { AdminController } from "./admin.controller.js"
@@ -47,12 +48,14 @@ const users: User[] = [
 // Dependencies a test does not use: any call to them fails loudly.
 const unusedDataSource = {} as DataSource
 const unusedSessions = {} as SessionsService
+const unusedMembers = {} as MembersService
 
 function adminService(stored: User[] = users): AdminService {
   return new AdminService(
     { findAllUsers: async () => stored } as unknown as UsersService,
     unusedDataSource,
     unusedSessions,
+    unusedMembers,
   )
 }
 
@@ -72,7 +75,10 @@ function roleService() {
       return user
     },
   } as unknown as UsersService
-  return { service: new AdminService(usersService, unusedDataSource, unusedSessions), calls }
+  return {
+    service: new AdminService(usersService, unusedDataSource, unusedSessions, unusedMembers),
+    calls,
+  }
 }
 
 test("AdminService.getUsers: exactly id, email, role, createdAt; no password hash", async () => {
@@ -311,9 +317,14 @@ function deleteService(
       sessions = sessions.filter((owner) => owner !== id)
     },
   } as unknown as SessionsService
+  const membersService = {
+    removeUserFromAllRooms: async (id: string) => {
+      events.push(`free rooms of ${id}`)
+    },
+  } as unknown as MembersService
 
   return {
-    service: new AdminService(usersService, dataSource, sessionsService),
+    service: new AdminService(usersService, dataSource, sessionsService, membersService),
     ops,
     managers,
     events,
@@ -332,7 +343,11 @@ test("AdminService.deleteUserById: soft-deletes the target and its sessions in o
     ["softDeleteUser", targetId, managers[0]],
     ["deleteSessions", targetId, managers[0]],
   ])
-  assert.deepEqual(events, ["commit"])
+  assert.deepEqual(
+    events,
+    ["commit", `free rooms of ${targetId}`],
+    "rooms are freed after the ban is committed",
+  )
   assert.equal(alive.has(targetId), false)
   assert.equal(sessionsOf(targetId), 0, "the target's sessions are gone")
   assert.equal(sessionsOf(adminId), 2, "the admin's own sessions are untouched")
@@ -343,7 +358,7 @@ test("AdminService.deleteUserById: a user without sessions can still be deleted"
 
   await service.deleteUserById(adminId, targetId)
 
-  assert.deepEqual(events, ["commit"])
+  assert.deepEqual(events, ["commit", `free rooms of ${targetId}`])
   assert.equal(alive.has(targetId), false)
 })
 

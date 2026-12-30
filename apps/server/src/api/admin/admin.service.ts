@@ -4,6 +4,7 @@ import type { ManagedUser, UserRole } from "@dnd/shared"
 import type { User } from "../users/user.entity.js"
 import { DataSource } from "typeorm"
 import { SessionsService } from "../auth/sessions/sessions.service.js"
+import { MembersService } from "../rooms/services/members.service.js"
 
 @Injectable()
 export class AdminService {
@@ -11,6 +12,7 @@ export class AdminService {
     private readonly usersService: UsersService,
     private readonly dataSource: DataSource,
     private readonly sessionsService: SessionsService,
+    private readonly membersService: MembersService,
   ) {}
 
   async getUsers(): Promise<ManagedUser[]> {
@@ -45,5 +47,6 @@ export class AdminService {
 
       await this.sessionsService.deleteSessionsByUserId(targetId, manager)
     })
+    await this.membersService.removeUserFromAllRooms(targetId)
   }
 }

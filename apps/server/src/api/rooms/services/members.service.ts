@@ -2,6 +2,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common"
@@ -18,6 +19,8 @@ import { Repository } from "typeorm"
 
 @Injectable()
 export class MembersService {
+  private readonly logger = new Logger(MembersService.name)
+
   constructor(
     private readonly postgresGameStore: PostgresGameStore,
     private readonly usersService: UsersService,
@@ -50,6 +53,38 @@ export class MembersService {
 
     if (ownerId === userId) throw new ForbiddenException("Cannot kick the owner")
     await this.deleteRoomMember(userId, roomId)
+  }
+
+  async removeUserFromAllRooms(userId: string): Promise<void> {
+    try {
+      await this.roomsService.deleteAllOwnedRoomsForUser(userId)
+    } catch (e) {
+      this.logger.error(
+        `Failed to delete rooms owned by user ${userId}`,
+        e instanceof Error ? e.stack : String(e),
+      )
+    }
+
+    let memberRoomIds: string[] = []
+    try {
+      memberRoomIds = await this.roomsService.getAllParticipatedRoomIdsForUser(userId)
+    } catch (e) {
+      this.logger.error(
+        `Failed to get rooms of user ${userId}`,
+        e instanceof Error ? e.stack : String(e),
+      )
+    }
+
+    for (const roomId of memberRoomIds) {
+      try {
+        await this.deleteRoomMember(userId, roomId)
+      } catch (e) {
+        this.logger.error(
+          `Failed to remove user ${userId} from room ${roomId}`,
+          e instanceof Error ? e.stack : String(e),
+        )
+      }
+    }
   }
 
   private async deleteRoomMember(userId: string, roomId: string): Promise<void> {

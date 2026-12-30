@@ -12,7 +12,7 @@ import {
   type RoomDetailsResponse,
   GameStateSchema,
 } from "@dnd/shared"
-import { DataSource, type Repository } from "typeorm"
+import { DataSource, Not, type Repository } from "typeorm"
 import { UsersService } from "../../users/users.service.js"
 import { Room } from "../entities/room.entity.js"
 import { RoomMember } from "../entities/room-member.entity.js"
@@ -197,6 +197,19 @@ export class RoomsService {
         history,
       }),
     }
+  }
+
+  async deleteAllOwnedRoomsForUser(userId: string): Promise<void> {
+    await this.roomRepository.delete({ ownerId: userId })
+  }
+
+  async getAllParticipatedRoomIdsForUser(userId: string): Promise<string[]> {
+    return (
+      await this.roomMemberRepository.find({
+        where: { userId, room: { ownerId: Not(userId) } },
+        select: { roomId: true },
+      })
+    ).map((roomMember) => roomMember.roomId)
   }
 
   private async getRoomUsersId(roomId: string): Promise<Pick<RoomMember, "userId">[]> {
