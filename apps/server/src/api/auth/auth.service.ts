@@ -6,6 +6,7 @@ import { JwtService } from "@nestjs/jwt"
 import type { User } from "../users/user.entity.js"
 import { SessionsService } from "./sessions/sessions.service.js"
 import { INVALID_ACCESS_TOKEN } from "./guard/guard.types.js"
+import { randomBytes } from "node:crypto"
 
 export type AuthTokens = {
   accessToken: string
@@ -13,6 +14,13 @@ export type AuthTokens = {
   refreshTokenExpiresAt: Date
 }
 const INVALID_REFRESH_TOKEN = "Invalid refresh token"
+const NICKNAME_PREFIX = "user_"
+// 6 bytes = 12 hex characters, so the nickname fits the 20 character limit
+const NICKNAME_RANDOM_BYTES = 6
+
+function generateNickname(): string {
+  return NICKNAME_PREFIX + randomBytes(NICKNAME_RANDOM_BYTES).toString("hex")
+}
 
 @Injectable()
 export class AuthService {
@@ -25,7 +33,8 @@ export class AuthService {
   async register(body: RegisterBody): Promise<AuthTokens> {
     const email = body.email
     const passwordHash = await argon2.hash(body.password)
-    const user = await this.usersService.createUser({ email, passwordHash })
+    const nickname = generateNickname()
+    const user = await this.usersService.createUser({ email, passwordHash, nickname })
     return this.issueAuthTokens(user)
   }
 

@@ -13,12 +13,19 @@ import { User } from "./user.entity.js"
 
 const email = "vasya@mail.ru"
 const passwordHash = "$argon2id$v=19$m=65536,t=3,p=4$c2FsdA$aGFzaA"
+const nickname = "user_b7ee80ed2e5b"
+const newUser = { email, passwordHash, nickname }
 const insertQuery = 'INSERT INTO "users"("id", "email", "password_hash") VALUES (DEFAULT, $1, $2)'
 
+// Names from the migrations, written out on purpose: a wrong constant in the code must fail here.
+const EMAIL_CONSTRAINT = "UQ_97672ac88f789774dd47f7c8be3"
+const NICKNAME_CONSTRAINT = "UQ_ad02a1be8707004cb805a4b5023"
+
 // Same shape TypeORM produces when pg rejects the INSERT: parameters and detail carry the values.
-function queryFailed(code: string | undefined): QueryFailedError {
+function queryFailed(code: string | undefined, constraint?: string): QueryFailedError {
   const driverError = Object.assign(new Error(`database error ${code}`), {
     ...(code === undefined ? {} : { code }),
+    ...(constraint === undefined ? {} : { constraint }),
     table: "users",
     detail: `Failing row contains (${email}, ${passwordHash}).`,
   })
@@ -55,34 +62,58 @@ test("createUser: saves exactly the given data and returns the saved user", asyn
     id: "8f0e6a8e-1c1b-4d38-9a51-0d6c7d3f2a11",
     email,
     passwordHash,
+    nickname,
     createdAt: new Date(),
   }
   const { repository, calls } = fakeRepository(async () => saved)
   const service = new UsersService(repository)
 
-  assert.equal(await service.createUser({ email, passwordHash }), saved)
-  assert.deepEqual(calls, [{ email, passwordHash }])
+  assert.equal(await service.createUser(newUser), saved)
+  assert.deepEqual(calls, [newUser])
   assert.equal(loggerError.mock.callCount(), 0)
 })
 
-test("createUser: unique violation (23505) -> 409, nothing logged", async (t) => {
+test("createUser: email taken (23505 on its constraint) -> 409, nothing logged", async (t) => {
   const loggerError = mockLoggerError(t)
-  const service = new UsersService(failingRepository(queryFailed("23505")).repository)
+  const service = new UsersService(
+    failingRepository(queryFailed("23505", EMAIL_CONSTRAINT)).repository,
+  )
 
-  await assert.rejects(service.createUser({ email, passwordHash }), (error: unknown) => {
+  await assert.rejects(service.createUser(newUser), (error: unknown) => {
     assert.ok(error instanceof ConflictException, "expected ConflictException")
     assert.equal(error.getStatus(), 409)
-    assert.ok(!inspect(error, { depth: 10 }).includes(email), "email must not be in the error")
+    assert.equal(error.message, "Email already registered")
+    const printed = inspect(error, { depth: 10 })
+    assert.ok(!printed.includes(email), "email must not be in the error")
+    assert.ok(!printed.includes(EMAIL_CONSTRAINT), "database names must not reach the client")
     return true
   })
   assert.equal(loggerError.mock.callCount(), 0)
 })
 
+for (const constraint of [NICKNAME_CONSTRAINT, undefined]) {
+  test(`createUser: 23505 on ${constraint ? "the nickname" : "an unknown constraint"} -> 500 and a log line, not "email taken"`, async (t) => {
+    const loggerError = mockLoggerError(t)
+    const service = new UsersService(failingRepository(queryFailed("23505", constraint)).repository)
+
+    await assert.rejects(service.createUser(newUser), (error: unknown) => {
+      assert.ok(error instanceof InternalServerErrorException, "expected 500")
+      assert.equal(error.message, "Failed to create user")
+      return true
+    })
+    assert.equal(loggerError.mock.callCount(), 1)
+    const logged = inspect(loggerError.mock.calls[0]!.arguments, { depth: 10 })
+    assert.ok(logged.includes("23505"), "log must name the SQLSTATE code")
+    if (constraint) assert.ok(logged.includes(constraint), "log must name the constraint")
+    assert.ok(!logged.includes(email), "email must not be logged")
+  })
+}
+
 test("createUser: other database error -> 500, safe log line, no values leak", async (t) => {
   const loggerError = mockLoggerError(t)
   const service = new UsersService(failingRepository(queryFailed("23514")).repository)
 
-  await assert.rejects(service.createUser({ email, passwordHash }), (error: unknown) => {
+  await assert.rejects(service.createUser(newUser), (error: unknown) => {
     assert.ok(
       error instanceof InternalServerErrorException,
       "expected InternalServerErrorException",
@@ -106,7 +137,7 @@ test("createUser: driver error without code is not treated as a conflict", async
   mockLoggerError(t)
   const service = new UsersService(failingRepository(queryFailed(undefined)).repository)
 
-  await assert.rejects(service.createUser({ email, passwordHash }), InternalServerErrorException)
+  await assert.rejects(service.createUser(newUser), InternalServerErrorException)
 })
 
 test("createUser: non-database error is rethrown as is, nothing logged", async (t) => {
@@ -114,7 +145,7 @@ test("createUser: non-database error is rethrown as is, nothing logged", async (
   const original = new Error("connection terminated unexpectedly")
   const service = new UsersService(failingRepository(original).repository)
 
-  await assert.rejects(service.createUser({ email, passwordHash }), (error: unknown) => {
+  await assert.rejects(service.createUser(newUser), (error: unknown) => {
     assert.equal(error, original)
     assert.ok(!(error instanceof HttpException))
     return true
@@ -162,6 +193,7 @@ const storedUser: User = {
   id: "8f0e6a8e-1c1b-4d38-9a51-0d6c7d3f2a11",
   email,
   passwordHash,
+  nickname,
   role: "user",
   createdAt: new Date("2026-12-01T10:00:00.000Z"),
   deletedAt: null,

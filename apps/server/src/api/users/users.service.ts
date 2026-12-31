@@ -1,11 +1,11 @@
 import { Injectable, Logger } from "@nestjs/common"
 import { type EntityManager, type Repository } from "typeorm"
 import { InjectRepository } from "@nestjs/typeorm"
-import { User } from "./user.entity.js"
+import { User, USER_EMAIL_UNIQUE_CONSTRAINT } from "./user.entity.js"
 import type { UserRole } from "@dnd/shared"
 import { processPostgresError } from "../common/utils/postgres-errors.js"
 
-type CreateUserData = Pick<User, "email" | "passwordHash">
+type CreateUserData = Pick<User, "email" | "passwordHash" | "nickname">
 
 @Injectable()
 export class UsersService {
@@ -17,12 +17,9 @@ export class UsersService {
     try {
       return await this.userRepository.save(userInfo)
     } catch (e) {
-      throw processPostgresError(
-        e,
-        this.logger,
-        "Failed to create user",
-        "Email already registered",
-      )
+      throw processPostgresError(e, this.logger, "Failed to create user", {
+        [USER_EMAIL_UNIQUE_CONSTRAINT]: "Email already registered",
+      })
     }
   }
 

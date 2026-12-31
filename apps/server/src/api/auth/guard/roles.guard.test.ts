@@ -21,6 +21,7 @@ function userWith(role: UserRole): User {
     id,
     email: "vasya@mail.ru",
     passwordHash: "hash",
+    nickname: "vasya",
     role,
     createdAt: new Date(),
     deletedAt: null,

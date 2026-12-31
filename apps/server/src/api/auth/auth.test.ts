@@ -11,6 +11,7 @@ import {
   LoginBodySchema,
   MeResponseSchema,
   RegisterBodySchema,
+  UserNicknameSchema,
 } from "@dnd/shared"
 import { AuthService } from "./auth.service.js"
 import { AuthController } from "./auth.controller.js"
@@ -108,6 +109,7 @@ async function storedUser(): Promise<User> {
     id,
     email,
     passwordHash: await argon2.hash(password),
+    nickname: "vasya",
     role: "user",
     createdAt: new Date(),
     deletedAt: null,
@@ -195,7 +197,7 @@ test("register: stores an argon2id hash of the password, never the password", as
 
   assert.equal(created.length, 1)
   const data = created[0]!
-  assert.deepEqual(Object.keys(data).sort(), ["email", "passwordHash"])
+  assert.deepEqual(Object.keys(data).sort(), ["email", "nickname", "passwordHash"])
   assert.equal(data.email, email)
   assert.notEqual(data.passwordHash, password)
   assert.ok(data.passwordHash.startsWith("$argon2id$"), "expected an argon2id hash")
@@ -210,6 +212,29 @@ test("register: same password twice gives different hashes (salted)", async () =
   await service.register({ email: "petya@mail.ru", password })
 
   assert.notEqual(created[0]!.passwordHash, created[1]!.passwordHash)
+})
+
+test("register: every user gets a different generated nickname that fits the schema", async () => {
+  const { usersService, created } = fakeUsersService()
+  const service = makeAuth(usersService)
+  await service.register({ email, password })
+  await service.register({ email: "petya@mail.ru", password })
+
+  for (const { nickname } of created) {
+    assert.match(nickname, /^user_[0-9a-f]{12}$/)
+    assert.equal(UserNicknameSchema.parse(nickname), nickname)
+  }
+  assert.notEqual(created[0]!.nickname, created[1]!.nickname)
+})
+
+test("UserNicknameSchema: 3..20 letters of any alphabet, digits, _ and -", () => {
+  const isValid = (value: string) => UserNicknameSchema.safeParse(value).success
+  for (const value of ["abc", "a".repeat(20), "Гэндальф", "Ёжик-7", "user_b7ee80ed2e5b"]) {
+    assert.equal(isValid(value), true, value)
+  }
+  for (const value of ["ab", "a".repeat(21), "a b c", "<b>", "привет!", "abc\ndef", "    "]) {
+    assert.equal(isValid(value), false, JSON.stringify(value))
+  }
 })
 
 test("register: returns an access token and a refresh session for the new user", async () => {
@@ -321,6 +346,7 @@ const liveUser: User = {
   id,
   email,
   passwordHash: "hash",
+  nickname: "vasya",
   role: "user",
   createdAt: new Date(),
   deletedAt: null,

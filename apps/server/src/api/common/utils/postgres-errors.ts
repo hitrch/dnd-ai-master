@@ -5,13 +5,14 @@ import { z } from "zod"
 const PG_UNIQUE_VIOLATION = "23505"
 const PgDriverErrorSchema = z.object({
   code: z.string(),
+  constraint: z.string().optional(),
 })
 
 export function processPostgresError(
   e: unknown,
   logger: Logger,
   internalErrorText: string,
-  conflictExceptionText: string,
+  conflictException: string | Record<string, string>,
 ): unknown {
   if (e instanceof QueryFailedError) {
     const driverErrorParseResult = PgDriverErrorSchema.safeParse(e.driverError)
@@ -20,10 +21,18 @@ export function processPostgresError(
       return new InternalServerErrorException(internalErrorText)
     }
 
-    if (driverErrorParseResult.data.code === PG_UNIQUE_VIOLATION) {
-      return new ConflictException(conflictExceptionText)
+    const driverError = driverErrorParseResult.data
+    if (driverError.code === PG_UNIQUE_VIOLATION) {
+      if (typeof conflictException === "string") return new ConflictException(conflictException)
+
+      if (driverError.constraint) {
+        const error = conflictException[driverError.constraint]
+        if (error) return new ConflictException(error)
+      }
     }
-    logger.error(e.message + " code:" + driverErrorParseResult.data.code)
+    logger.error(
+      `${e.message} code:${driverError.code} constraint:${driverError.constraint ?? "none"}`,
+    )
     return new InternalServerErrorException(internalErrorText)
   }
   return e

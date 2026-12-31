@@ -9,6 +9,13 @@ import {
 
 export const MAX_MEMBERS_PER_ROOM = 4
 
+export const UserNicknameSchema = z
+  .string()
+  .trim()
+  .min(3)
+  .max(20)
+  .regex(/^[\p{L}\p{N}_-]+$/u, "Nickname can contain only letters, digits, _ and -")
+
 export const RegisterBodySchema = z.object({
   email: z.email().max(255),
   password: z.string().min(8).max(255),
